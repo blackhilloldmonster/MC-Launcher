@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=MC-Launcher
+Comment=MC-Launcher Minecraft 离线单机启动器
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/MC-Launcher %u
+Terminal=false
+Type=Application
+Icon=MC-Launcher
+Categories=Utility;
+StartupWMClass=MC-Launcher
+
+ 

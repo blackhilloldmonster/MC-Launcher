@@ -1,0 +1,12 @@
+.task
+.wails
+bin
+frontend/dist
+frontend/node_modules
+
+.tools/
+.DS_Store
+.box-agent/
+.box-agent-scratch/
+/MC-Launcher-*.zip
+/SHA256SUMS
