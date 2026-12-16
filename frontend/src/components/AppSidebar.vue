@@ -2,7 +2,7 @@
 import Icon from './Icon.vue'
 import type { Instance } from '../types'
 
-defineProps<{ instances: Instance[]; selectedId: string; player: string }>()
+defineProps<{ instances: Instance[]; selectedId: string; player: string; appVersion: string }>()
 
 const emit = defineEmits<{
   (e: 'select', id: string): void
@@ -21,7 +21,7 @@ const emit = defineEmits<{
         <strong>MC-Launcher</strong>
         <small>离线单机启动器</small>
       </div>
-      <span class="brand-version">v0.1</span>
+      <span class="brand-version">{{ appVersion }}</span>
     </div>
 
     <div class="side-section">
@@ -108,6 +108,6 @@ const emit = defineEmits<{
       </div>
       <span class="player-badge">离线</span>
     </div>
-    <div class="side-foot">M2 · 本地实例 · 离线模式</div>
+    <div class="side-foot">{{ appVersion }} · 本地实例 · 离线模式</div>
   </aside>
 </template>

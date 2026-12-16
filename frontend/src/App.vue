@@ -42,6 +42,11 @@ interface ProcessState {
 const theme = ref<'dark' | 'light'>('dark')
 const player = ref('Steve')
 const appVersion = ref('0.0.1')
+const displayVersion = computed(() => {
+  const value = appVersion.value.trim()
+  if (!value) return 'v—'
+  return value.startsWith('v') ? value : `v${value}`
+})
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -773,7 +778,7 @@ onBeforeUnmount(() => {
     <header class="titlebar">
       <div class="titlebar-title">MC-Launcher <span>·</span> 离线单机启动器</div>
       <div class="titlebar-actions">
-        <span class="demo-pill">M2 · 本地实例</span>
+        <span class="demo-pill">{{ displayVersion }} · 本地实例</span>
         <button
           type="button"
           class="icon-btn"
@@ -790,6 +795,7 @@ onBeforeUnmount(() => {
         :instances="instances"
         :selected-id="selectedId"
         :player="player"
+        :app-version="displayVersion"
         @select="selectInstance"
         @new="onNew"
         @nav="onNav"
@@ -1239,7 +1245,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="field">
             <span>关于</span>
-            <small>MC-Launcher {{ appVersion }} · Wails v3.1.0 · Go 1.26.10 · Vue 3.5 / Vite 8</small>
+            <small>MC-Launcher {{ displayVersion }} · Wails v3.1.0 · Go 1.26.10 · Vue 3.5 / Vite 8</small>
           </div>
           <div class="modal-actions">
             <button type="button" class="btn" @click="showSettings = false">取消</button>
