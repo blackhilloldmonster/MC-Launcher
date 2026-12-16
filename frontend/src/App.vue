@@ -343,20 +343,23 @@ async function autoVerify(id: string) {
   await onPrepare()
 }
 
-async function selectInstance(id: string) {
-  if (id === selectedId.value) {
-    await autoVerify(id)
+async function enterSelectedInstance() {
+  if (!selectedId.value) return
+  await refreshProcess(selectedId.value)
+  if (processState.value.running) {
+    startPolling(selectedId.value)
     return
   }
-  selectedId.value = id
-  resetProcessState()
-  await refreshProcess(id)
-  if (processState.value.running) {
-    startPolling(id)
-  } else {
-    await refreshLogs(id)
-    await autoVerify(id)
+  await refreshLogs(selectedId.value)
+  await autoVerify(selectedId.value)
+}
+
+async function selectInstance(id: string) {
+  if (id !== selectedId.value) {
+    selectedId.value = id
+    resetProcessState()
   }
+  await enterSelectedInstance()
 }
 
 function onNew() {
@@ -379,6 +382,7 @@ async function onCreate() {
     const created = await Launcher.CreateInstance({ ...draft.value, name })
     showCreate.value = false
     await refresh(created.id)
+    await enterSelectedInstance()
     showToast('实例已创建')
   } catch (err) {
     showToast(readError(err))
@@ -416,6 +420,7 @@ async function onDeleteInstance() {
     stopPolling()
     resetProcessState()
     await refresh()
+    await enterSelectedInstance()
     showToast(deleteData.value ? '实例及数据已删除' : '实例已移到废纸篓')
   } catch (err) {
     showToast('删除失败：' + readError(err))
@@ -720,7 +725,7 @@ onMounted(async () => {
     }
     if (result.instanceId) prepared.add(result.instanceId)
     progress.value = { ...progress.value, stage: '完成', done: progress.value.total, message: '资源准备完成' }
-    void refresh(result.instanceId)
+    void refresh()
     showToast('资源准备完成')
   })
   offFailed = Events.On('task:failed', (event) => {
@@ -751,11 +756,7 @@ onMounted(async () => {
     // Defaults are usable when settings are not yet persisted.
   }
   await refresh()
-  if (selectedId.value) {
-    await refreshProcess(selectedId.value)
-    if (processState.value.running) startPolling(selectedId.value)
-    else await refreshLogs(selectedId.value)
-  }
+  await enterSelectedInstance()
 })
 
 onBeforeUnmount(() => {
