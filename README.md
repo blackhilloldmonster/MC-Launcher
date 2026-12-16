@@ -41,6 +41,7 @@ Minecraft Java 版离线单机启动器，目标设备是 macOS 12.4 / Intel Mac
 - 版本同步：`bash scripts/set-version.sh 0.0.2`
 - 本地打包：`make package-both`
 - 发布：推送 `v0.0.1` tag 或手动运行 `Release` workflow
+- 已发布：[MC-Launcher v0.0.1](https://github.com/blackhilloldmonster/MC-Launcher/releases/tag/v0.0.1)
 
 ## 文档
 
