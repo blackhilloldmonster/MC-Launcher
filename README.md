@@ -59,7 +59,7 @@ open bin/MC-Launcher.app
 - `cmd/mcl-download`：打印/执行指定版本的下载计划
 - `uiapp/wails`：Wails 服务（1 service / 30 methods）、任务事件、实例 CRUD、设置/身份/运行时源管理、准备/预取/启动/停止/日志/打开目录
 - `frontend`：Vue 主界面接线（实例栏、Hero、新建/设置/首次启动弹窗、准备进度、启动/停止、日志、存档/备份、后台预取、打开目录）
-- 菜单栏托盘：关闭窗口后常驻，点击恢复主界面；托盘图标支持彩色/黑白；应用图标使用新版草方块冒险家 logo
+- 菜单栏托盘：关闭窗口后隐藏 Dock 图标并常驻菜单栏，点击托盘恢复主界面；Dock 图标右键菜单/托盘菜单可退出应用；托盘图标支持彩色/黑白；应用图标使用新版草方块冒险家 logo
 - 自动更新：Wails v3 Updater + GitHub Releases（`blackhilloldmonster/MC-Launcher`），应用菜单/托盘菜单「检查更新…」，每 12 小时检查一次
 - 发布：GitHub Actions 在 `macos-15-intel` 构建 arm64/amd64 `.app`，生成 `SHA256SUMS` 并发布 `v*` Release；当前首版 `v0.0.1`。macOS 12 用户请按顶部警告在本机构建。
 

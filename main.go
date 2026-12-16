@@ -4,10 +4,12 @@ import (
 	"context"
 	"embed"
 	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 
@@ -38,6 +40,7 @@ func main() {
 	}
 
 	launcher := uiappwails.NewLauncherService(instanceStore)
+	dockService := dock.New()
 	app := application.New(application.Options{
 		Name:        "MC-Launcher",
 		Description: "Minecraft 离线单机启动器",
@@ -92,21 +95,30 @@ func main() {
 		},
 	})
 
-	// Closing the main window keeps the app alive in the menu bar.
+	// Closing the main window keeps the app alive in the menu bar and removes
+	// its Dock icon. If the window is fullscreen or zoomed, restore it first so
+	// the user sees the normal-size window before it disappears into the tray.
+	var closePending atomic.Bool
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		window.Hide()
 		e.Cancel()
+		if closePending.Swap(true) {
+			return
+		}
+		go func() {
+			defer closePending.Store(false)
+			hideMainWindow(window, dockService)
+		}()
 	})
 
-	tray := buildTray(app, window, launcher.GetSettings().TrayIconStyle)
+	tray := buildTray(app, window, dockService, launcher.GetSettings().TrayIconStyle)
 	app.Event.On("settings:tray", func(e *application.CustomEvent) {
 		style, _ := e.Data.(string)
-		tray = replaceTray(app, tray, window, style)
+		tray = replaceTray(app, tray, window, dockService, style)
 	})
 
 	// Clicking the Dock icon after hiding the window should also restore it.
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
-		showMainWindow(window)
+		showMainWindow(window, dockService)
 	})
 
 	if err := app.Run(); err != nil {
@@ -114,7 +126,7 @@ func main() {
 	}
 }
 
-func buildTray(app *application.App, window application.Window, style string) *application.SystemTray {
+func buildTray(app *application.App, window application.Window, dockService *dock.DockService, style string) *application.SystemTray {
 	tray := app.SystemTray.New()
 	tray.SetTooltip("MC-Launcher · Minecraft 离线启动器")
 	if style == "mono" {
@@ -125,7 +137,7 @@ func buildTray(app *application.App, window application.Window, style string) *a
 
 	menu := app.NewMenu()
 	menu.Add("显示 MC-Launcher").OnClick(func(_ *application.Context) {
-		showMainWindow(window)
+		showMainWindow(window, dockService)
 	})
 	menu.Add("检查更新…").OnClick(func(_ *application.Context) {
 		checkForUpdates(app)
@@ -136,23 +148,44 @@ func buildTray(app *application.App, window application.Window, style string) *a
 	})
 	tray.SetMenu(menu)
 	tray.OnClick(func() {
-		showMainWindow(window)
+		showMainWindow(window, dockService)
 	})
 	return tray
 }
 
-func replaceTray(app *application.App, old *application.SystemTray, window application.Window, style string) *application.SystemTray {
-	next := buildTray(app, window, style)
+func replaceTray(app *application.App, old *application.SystemTray, window application.Window, dockService *dock.DockService, style string) *application.SystemTray {
+	next := buildTray(app, window, dockService, style)
 	if old != nil {
 		old.Destroy()
 	}
 	return next
 }
 
-func showMainWindow(window application.Window) {
-	window.UnMinimise()
-	window.Show()
-	window.Focus()
+// showMainWindow restores the Dock icon before bringing the window back. The
+// dock service dispatches to the AppKit main thread synchronously, so it must
+// not be called directly from a tray/menu callback that is already on it.
+func showMainWindow(window application.Window, dockService *dock.DockService) {
+	go func() {
+		dockService.ShowAppIcon()
+		window.UnMinimise()
+		window.Show()
+		window.Focus()
+	}()
+}
+
+// hideMainWindow restores a fullscreen or zoomed window to its normal size
+// first, giving the resize animation time to finish before hiding the window
+// and removing the Dock icon. The close hook runs on a background goroutine.
+func hideMainWindow(window application.Window, dockService *dock.DockService) {
+	if window.IsFullscreen() {
+		window.UnFullscreen()
+		time.Sleep(700 * time.Millisecond)
+	} else if window.IsMaximised() {
+		window.UnMaximise()
+		time.Sleep(350 * time.Millisecond)
+	}
+	window.Hide()
+	dockService.HideAppIcon()
 }
 
 func checkForUpdates(app *application.App) {

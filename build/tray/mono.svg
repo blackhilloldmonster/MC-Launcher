@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+  <title>Voxel Adventurer — Tray Monochrome</title>
+  <!-- Adventurer -->
+  <path d="M12 33H30L35 35L31 37V51L35 53V58H12V50H5V38Z"/>
+  <path d="M12 39V50"/>
+  <rect x="8" y="6" width="28" height="27" rx="1"/>
+  <path d="M8 15H22V12H36"/>
+  <path d="M16 22H17M27 22H28" stroke-width="4.2"/>
+  <path d="M20 27H24" stroke-width="2.8"/>
+  <!-- Isometric block -->
+  <path d="M31 37L45 29L59 37V51L45 59L31 51Z"/>
+  <path d="M31 37L45 45L59 37M45 45V59"/>
+</svg>
