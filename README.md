@@ -45,11 +45,7 @@ Minecraft Java 版离线单机启动器，目标设备是 macOS 12.4 / Intel Mac
 
 ## 文档
 
-- [需求文档 v2.3](docs/Minecraft启动器-开发需求文档-v2.3.md)
-- [开发计划 v1.0](docs/开发计划-v1.0.md)
-- [文档索引与版本历史](docs/README.md)
-- [目标机测试协议](docs/目标机测试协议.md) / [Java 运行时下载地址](docs/Java运行时下载地址.md)
-- [高保真界面设计](docs/design/README.md) / [交互原型](docs/design/mcl-ui.html)
+内部需求、开发计划、设计稿与测试协议仅保存在本地，不随仓库发布。
 
 ## 构建
 

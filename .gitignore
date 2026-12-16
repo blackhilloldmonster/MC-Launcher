@@ -10,3 +10,7 @@ frontend/node_modules
 .box-agent-scratch/
 /MC-Launcher-*.zip
 /SHA256SUMS
+
+# Internal project docs are kept local and must not be published.
+docs/
+m2-wired-snapshot.md
