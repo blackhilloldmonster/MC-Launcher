@@ -2,6 +2,28 @@
 
 Minecraft Java 版离线单机启动器，目标设备是 macOS 12.4 / Intel MacBook Pro（2015）。项目不接入任何在线账号体系，版本、Java 运行时和存档都由启动器自己管理。
 
+## 🚨 重要警告：macOS 12 用户必须自行构建应用
+
+> **GitHub 已退役 `macos-14` runner（2026-11-02），当前 CI 使用 `macos-15-intel`，无法在 macOS 12 环境构建或验证。**
+>
+> **因此，macOS 12 用户不要直接依赖 GitHub Release 的预编译包；必须在本机独立构建应用后再使用。**
+>
+> 参考：[GitHub Actions: macOS 14 runner image retirement](https://github.blog/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/)
+
+本机构建（macOS 12）：
+
+```bash
+# Intel Mac
+make package-amd64
+open bin/MC-Launcher.app
+
+# Apple Silicon Mac
+make package-arm64
+open bin/MC-Launcher.app
+```
+
+构建前需要 Go 1.26.10、Node.js 24、Xcode Command Line Tools 和 Wails v3 CLI；详见下方「构建」。构建完成后请用 `vtool -show-build` 确认 minos 为 12.0。
+
 ## 技术栈
 
 - **桌面壳**：Wails v3.1.0（系统 WKWebView，不打包 Chromium）
@@ -27,11 +49,11 @@ Minecraft Java 版离线单机启动器，目标设备是 macOS 12.4 / Intel Mac
 - `internal/save`：level.dat NBT 读写、世界列表/重命名/删除、自动/手动备份、恢复、zip 导入导出与 zip-slip 防护
 - `tools/jrepackage`：从 Mojang JRE 清单生成 tar.gz + index.json，并支持本地 HTTP 源
 - `cmd/mcl-download`：打印/执行指定版本的下载计划
-- `uiapp/wails`：Wails 服务（1 service / 29 methods）、任务事件、实例 CRUD、设置/身份/运行时源管理、准备/预取/启动/停止/日志/打开目录
+- `uiapp/wails`：Wails 服务（1 service / 30 methods）、任务事件、实例 CRUD、设置/身份/运行时源管理、准备/预取/启动/停止/日志/打开目录
 - `frontend`：Vue 主界面接线（实例栏、Hero、新建/设置/首次启动弹窗、准备进度、启动/停止、日志、存档/备份、后台预取、打开目录）
 - 菜单栏托盘：关闭窗口后常驻，点击恢复主界面；托盘图标支持彩色/黑白；应用图标使用新版草方块冒险家 logo
 - 自动更新：Wails v3 Updater + GitHub Releases（`blackhilloldmonster/MC-Launcher`），应用菜单/托盘菜单「检查更新…」，每 12 小时检查一次
-- 发布：GitHub Actions 构建 arm64/amd64 `.app`，生成 `SHA256SUMS` 并发布 `v*` Release；当前首版 `v0.0.1`
+- 发布：GitHub Actions 在 `macos-15-intel` 构建 arm64/amd64 `.app`，生成 `SHA256SUMS` 并发布 `v*` Release；当前首版 `v0.0.1`。macOS 12 用户请按顶部警告在本机构建。
 
 尚未实现：目标机验收（三版本启动、性能、Safari/Gatekeeper）；M4-03 打开 hs_err 按钮与更细崩溃分类。
 
