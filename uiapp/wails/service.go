@@ -39,7 +39,7 @@ type LauncherService struct {
 
 // NewLauncherService creates the service registered with Wails.
 func NewLauncherService(instances *instance.Store) *LauncherService {
-	support, _ := appdir.SupportDir()
+	support := supportDir()
 	return &LauncherService{
 		instances:    instances,
 		tasks:        NewTaskManager(),
@@ -690,7 +690,15 @@ func (s *LauncherService) RuntimeStatus() []RuntimeState {
 }
 
 func (s *LauncherService) appDir() string {
-	support, _ := appdir.SupportDir()
+	return supportDir()
+}
+
+func supportDir() string {
+	support, err := appdir.SupportDir()
+	if err != nil {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, "Library", "Application Support", appdir.LegacyName)
+	}
 	return support
 }
 
