@@ -24,6 +24,14 @@ open bin/MC-Launcher.app
 
 构建前需要 Go 1.26.10、Node.js 24、Xcode Command Line Tools 和 Wails v3 CLI；详见下方「构建」。构建完成后请用 `vtool -show-build` 确认 minos 为 12.0。
 
+## 界面预览
+
+<p align="center">
+  <img src="assets/screenshots/main.png" alt="MC-Launcher 主界面：实例列表、启动状态、Java 运行时、存档备份、完整性校验与日志" width="960">
+</p>
+
+主界面集中展示实例列表、启动状态、Java 运行时、存档备份、完整性校验和最近日志；右侧为实例信息与删除入口。
+
 ## 技术栈
 
 - **桌面壳**：Wails v3.1.0（系统 WKWebView，不打包 Chromium）
