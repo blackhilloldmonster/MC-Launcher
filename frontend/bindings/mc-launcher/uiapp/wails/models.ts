@@ -151,6 +151,16 @@ export interface Settings {
 }
 
 /**
+ * UpdateInfo describes the configured update sources for the Settings UI.
+ */
+export interface UpdateInfo {
+    "currentVersion": string;
+    "provider": string;
+    "manifestUrl"?: string;
+    "downloadUrl": string;
+}
+
+/**
  * WorldInfo is the UI-facing world DTO.
  */
 export interface WorldInfo {

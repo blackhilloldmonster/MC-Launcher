@@ -4,6 +4,8 @@ import (
 	"context"
 	"embed"
 	"log"
+	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/dock"
 	"github.com/wailsapp/wails/v3/pkg/updater"
+	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 
 	"mc-launcher/internal/instance"
@@ -55,15 +58,12 @@ func main() {
 		},
 	})
 
-	gh, err := github.New(github.Config{
-		Repository:    "blackhilloldmonster/MC-Launcher",
-		ChecksumAsset: "SHA256SUMS",
-	})
-	if err != nil {
-		log.Printf("updater provider: %v", err)
+	providers := updateProviders()
+	if len(providers) == 0 {
+		log.Printf("updater provider: no usable update source")
 	} else if err := app.Updater.Init(updater.Config{
 		CurrentVersion: version.Version,
-		Providers:      []updater.Provider{gh},
+		Providers:      providers,
 		CheckInterval:  12 * time.Hour,
 	}); err != nil {
 		log.Printf("updater init: %v", err)
@@ -124,6 +124,32 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func updateProviders() []updater.Provider {
+	base := strings.TrimSpace(version.UpdateBaseURL)
+	if override := strings.TrimSpace(os.Getenv("MC_LAUNCHER_UPDATE_BASE")); override != "" {
+		base = override
+	}
+	var providers []updater.Provider
+	if base != "" {
+		manifestURL := strings.TrimRight(base, "/") + "/latest.json"
+		if provider, err := endpoint.New(endpoint.Config{URL: manifestURL, Channel: "stable"}); err != nil {
+			log.Printf("update endpoint %s: %v", manifestURL, err)
+		} else {
+			providers = append(providers, provider)
+		}
+	}
+	gh, err := github.New(github.Config{
+		Repository:    "blackhilloldmonster/MC-Launcher",
+		ChecksumAsset: "SHA256SUMS",
+	})
+	if err != nil {
+		log.Printf("github updater provider: %v", err)
+	} else {
+		providers = append(providers, gh)
+	}
+	return providers
 }
 
 func buildTray(app *application.App, window application.Window, dockService *dock.DockService, style string) *application.SystemTray {

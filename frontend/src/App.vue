@@ -715,6 +715,14 @@ async function refreshMetadata() {
   }
 }
 
+async function openUpdateDownload() {
+  try {
+    await Launcher.OpenUpdateDownload()
+  } catch (err) {
+    showToast('打开更新下载失败：' + readError(err))
+  }
+}
+
 async function openSettings() {
   settingsDraft.value = settings.value ? { ...settings.value } : emptySettings()
   showSettings.value = true
@@ -1451,7 +1459,10 @@ onBeforeUnmount(() => {
           <div class="field">
             <span>关于</span>
             <small>MC-Launcher {{ displayVersion }} · Wails v3.1.0 · Go 1.26.10 · Vue 3.5 / Vite 8</small>
-            <button type="button" class="btn btn-sm" style="margin-top: 8px" @click="refreshMetadata">刷新内置元数据</button>
+            <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap">
+              <button type="button" class="btn btn-sm" @click="refreshMetadata">刷新内置元数据</button>
+              <button type="button" class="btn btn-sm" @click="openUpdateDownload">手动下载更新</button>
+            </div>
           </div>
           <div class="modal-actions">
             <button type="button" class="btn" @click="showSettings = false">取消</button>

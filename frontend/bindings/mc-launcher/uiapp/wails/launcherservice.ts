@@ -166,6 +166,13 @@ export function OpenStorageSettings(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenUpdateDownload opens the configured manual download page.
+ */
+export function OpenUpdateDownload(): $CancellablePromise<void> {
+    return $Call.ByID(3892638013);
+}
+
+/**
  * OpenWorld opens a world directory in Finder.
  */
 export function OpenWorld(instanceID: string, dirName: string): $CancellablePromise<void> {
@@ -284,6 +291,13 @@ export function StopAllInstances(): $CancellablePromise<void> {
  */
 export function StopInstance(instanceID: string): $CancellablePromise<void> {
     return $Call.ByID(2418344203, instanceID);
+}
+
+/**
+ * UpdateInfo returns the active update source without contacting it.
+ */
+export function UpdateInfo(): $CancellablePromise<$models.UpdateInfo> {
+    return $Call.ByID(1243035921);
 }
 
 /**

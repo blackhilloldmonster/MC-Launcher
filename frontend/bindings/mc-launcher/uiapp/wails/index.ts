@@ -19,5 +19,6 @@ export type {
     RuntimeState,
     ScanInput,
     Settings,
+    UpdateInfo,
     WorldInfo
 } from "./models.js";
