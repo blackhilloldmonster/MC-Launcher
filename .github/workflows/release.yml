@@ -74,10 +74,18 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.value }}"
           ditto -c -k --sequesterRsrc --keepParent \
-            bin/MC-Launcher-arm64.app "MC-Launcher-${VERSION}-darwin-arm64.zip"
+            bin/package-arm64/MC-Launcher.app "MC-Launcher-${VERSION}-darwin-arm64.zip"
           ditto -c -k --sequesterRsrc --keepParent \
-            bin/MC-Launcher-amd64.app "MC-Launcher-${VERSION}-darwin-amd64.zip"
-          shasum -a 256 MC-Launcher-*.zip > SHA256SUMS
+            bin/package-amd64/MC-Launcher.app "MC-Launcher-${VERSION}-darwin-amd64.zip"
+          ln -sfn /Applications bin/package-arm64/Applications
+          ln -sfn /Applications bin/package-amd64/Applications
+          hdiutil create -volname "MC-Launcher" \
+            -srcfolder bin/package-arm64 -ov -format UDZO \
+            "MC-Launcher-${VERSION}-darwin-arm64.dmg"
+          hdiutil create -volname "MC-Launcher" \
+            -srcfolder bin/package-amd64 -ov -format UDZO \
+            "MC-Launcher-${VERSION}-darwin-amd64.dmg"
+          shasum -a 256 MC-Launcher-*.zip MC-Launcher-*.dmg > SHA256SUMS
           cat SHA256SUMS
 
       - name: Publish GitHub release
@@ -88,13 +96,13 @@ jobs:
           VERSION="${{ steps.version.outputs.value }}"
           TAG="v${VERSION}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" MC-Launcher-*.zip SHA256SUMS --clobber
+            gh release upload "$TAG" MC-Launcher-*.zip MC-Launcher-*.dmg SHA256SUMS --clobber
           else
             notes=(--generate-notes)
             if [ -f "docs/release-notes/${TAG}.md" ]; then
               notes=(--notes-file "docs/release-notes/${TAG}.md")
             fi
-            gh release create "$TAG" MC-Launcher-*.zip SHA256SUMS \
+            gh release create "$TAG" MC-Launcher-*.zip MC-Launcher-*.dmg SHA256SUMS \
               --title "MC-Launcher ${TAG}" \
               "${notes[@]}" \
               --latest

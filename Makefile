@@ -58,13 +58,16 @@ verify-minos-arm64: verify-toolchain
 	@echo "verified: $(BIN) is arm64 with minos 12.0"
 
 package-both:
+	rm -rf bin/MC-Launcher-arm64.app bin/MC-Launcher-amd64.app
 	$(MAKE) package-arm64
-	mkdir -p bin/MC-Launcher-arm64.app
-	cp -R bin/MC-Launcher.app/. bin/MC-Launcher-arm64.app/
-	rm -f bin/MC-Launcher-arm64.app/Contents/Resources/Assets.car
-	codesign --force --deep --sign - bin/MC-Launcher-arm64.app
+	rm -rf bin/package-arm64
+	mkdir -p bin/package-arm64
+	cp -R bin/MC-Launcher.app bin/package-arm64/MC-Launcher.app
+	rm -f bin/package-arm64/MC-Launcher.app/Contents/Resources/Assets.car
+	codesign --force --deep --sign - bin/package-arm64/MC-Launcher.app
 	$(MAKE) package-amd64
-	mkdir -p bin/MC-Launcher-amd64.app
-	cp -R bin/MC-Launcher.app/. bin/MC-Launcher-amd64.app/
-	rm -f bin/MC-Launcher-amd64.app/Contents/Resources/Assets.car
-	codesign --force --deep --sign - bin/MC-Launcher-amd64.app
+	rm -rf bin/package-amd64
+	mkdir -p bin/package-amd64
+	cp -R bin/MC-Launcher.app bin/package-amd64/MC-Launcher.app
+	rm -f bin/package-amd64/MC-Launcher.app/Contents/Resources/Assets.car
+	codesign --force --deep --sign - bin/package-amd64/MC-Launcher.app

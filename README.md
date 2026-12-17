@@ -61,7 +61,7 @@ open bin/MC-Launcher.app
 - `frontend`：Vue 主界面接线（实例栏、Hero、新建/设置/首次启动弹窗、准备进度、启动/停止、日志、存档/备份、后台预取、打开目录）
 - 菜单栏托盘：关闭窗口后隐藏 Dock 图标并常驻菜单栏，点击托盘恢复主界面；Dock 图标右键菜单/托盘菜单可退出应用；托盘图标支持彩色/黑白；应用图标使用新版草方块冒险家 logo
 - 自动更新：Wails v3 Updater + GitHub Releases（`blackhilloldmonster/MC-Launcher`），应用菜单/托盘菜单「检查更新…」，每 12 小时检查一次
-- 发布：GitHub Actions 在 `macos-15-intel` 构建 arm64/amd64 `.app`，生成 `SHA256SUMS` 并发布 `v*` Release；当前首版 `v0.0.1`。macOS 12 用户请按顶部警告在本机构建。
+- 发布：GitHub Actions 在 `macos-15-intel` 构建 arm64/amd64 的 `MC-Launcher.app`，生成 ZIP、DMG 和 `SHA256SUMS` 并发布 `v*` Release；当前首版 `v0.0.1`。macOS 12 用户请按顶部警告在本机构建。
 
 尚未实现：目标机验收（三版本启动、性能、Safari/Gatekeeper）；M4-03 打开 hs_err 按钮与更细崩溃分类。
 
@@ -93,7 +93,7 @@ make build-arm64          # Apple Silicon 构建，校验 arm64 + minos 12.0
 make build-amd64          # 目标机 Intel 构建，校验 x86_64 + minos 12.0
 make package-arm64        # 生成 arm64 .app（ad-hoc 签名）
 make package-amd64        # 生成 Intel .app（ad-hoc 签名）
-make package-both         # 同时保留 bin/MC-Launcher-arm64.app 与 bin/MC-Launcher-amd64.app
+make package-both         # 生成 bin/package-arm64/MC-Launcher.app 与 bin/package-amd64/MC-Launcher.app
 ```
 
 Intel x86_64 是最低支持，arm64 同样支持；两种构建都会执行 `vtool` 与 `file` 断言。Wails 的 darwin Taskfile 已经设置 `CGO_CFLAGS` / `CGO_LDFLAGS` / `MACOSX_DEPLOYMENT_TARGET` 为 12.0，不要手动覆盖。
