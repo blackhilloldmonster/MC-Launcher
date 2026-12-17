@@ -8,11 +8,16 @@ export {
 
 export type {
     BackupInfo,
+    ImportPolicy,
+    ImportPreflight,
+    ImportRunning,
+    ImportStatus,
     Instance,
     InstanceInput,
     ProcessState,
     RuntimeSource,
     RuntimeState,
+    ScanInput,
     Settings,
     WorldInfo
 } from "./models.js";

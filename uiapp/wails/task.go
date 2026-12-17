@@ -42,6 +42,7 @@ type TaskResult struct {
 	Attempt    int    `json:"attempt,omitempty"`
 	ErrorKind  string `json:"errorKind,omitempty"`
 	URL        string `json:"url,omitempty"`
+	Data       any    `json:"data,omitempty"`
 }
 
 type taskState struct {
@@ -75,6 +76,13 @@ func NewTaskManager() *TaskManager {
 
 // Start runs fn in a goroutine and returns a task ID.
 func (m *TaskManager) Start(kind, instanceID string, fn func(ctx context.Context, report func(TaskProgress)) error) string {
+	return m.StartWithResult(kind, instanceID, func(ctx context.Context, report func(TaskProgress)) (any, error) {
+		return nil, fn(ctx, report)
+	})
+}
+
+// StartWithResult runs fn and includes its result payload in task:done.
+func (m *TaskManager) StartWithResult(kind, instanceID string, fn func(ctx context.Context, report func(TaskProgress)) (any, error)) string {
 	m.mu.Lock()
 	m.seq++
 	id := fmt.Sprintf("task-%d-%d", time.Now().UnixNano(), m.seq)
@@ -100,8 +108,8 @@ func (m *TaskManager) Start(kind, instanceID string, fn func(ctx context.Context
 	}
 
 	go func() {
-		err := fn(ctx, report)
-		result := TaskResult{TaskID: id, Kind: kind, InstanceID: instanceID, OK: err == nil, Message: ""}
+		data, err := fn(ctx, report)
+		result := TaskResult{TaskID: id, Kind: kind, InstanceID: instanceID, OK: err == nil, Message: "", Data: data}
 		if err != nil {
 			var de *download.DownloadError
 			if errors.As(err, &de) {

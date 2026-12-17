@@ -22,6 +22,20 @@ export function CancelTask(taskID: string): $CancellablePromise<void> {
 }
 
 /**
+ * ChooseImportDirectory opens the native directory picker.
+ */
+export function ChooseImportDirectory(): $CancellablePromise<string> {
+    return $Call.ByID(1633975115);
+}
+
+/**
+ * ChooseImportZip opens the native picker for a resource ZIP.
+ */
+export function ChooseImportZip(): $CancellablePromise<string> {
+    return $Call.ByID(2861023975);
+}
+
+/**
  * CreateBackup creates a manual backup with an optional note.
  */
 export function CreateBackup(instanceID: string, note: string): $CancellablePromise<$models.BackupInfo> {
@@ -63,6 +77,28 @@ export function ExportWorld(instanceID: string, dirName: string): $CancellablePr
  */
 export function GetSettings(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(4106355993);
+}
+
+/**
+ * HasLocalVersion reports whether the instance version JSON already exists in
+ * the shared directory, so automatic entry checks can stay offline.
+ */
+export function HasLocalVersion(instanceID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(201563093, instanceID);
+}
+
+/**
+ * ImportPreflight recomputes running/disk/write checks for a scan result.
+ */
+export function ImportPreflight(scanID: string): $CancellablePromise<$models.ImportPreflight> {
+    return $Call.ByID(323025892, scanID);
+}
+
+/**
+ * ImportStatus reports the shared target and any running games.
+ */
+export function ImportStatus(): $CancellablePromise<$models.ImportStatus> {
+    return $Call.ByID(2339132511);
 }
 
 /**
@@ -119,6 +155,14 @@ export function ListWorlds(instanceID: string): $CancellablePromise<$models.Worl
  */
 export function LogTail(instanceID: string, lines: number): $CancellablePromise<string[] | null> {
     return $Call.ByID(1250236748, instanceID, lines);
+}
+
+/**
+ * OpenStorageSettings opens the macOS storage settings for the disk-space
+ * block card. It is best-effort because the preference URL differs by release.
+ */
+export function OpenStorageSettings(): $CancellablePromise<void> {
+    return $Call.ByID(2813210108);
 }
 
 /**
@@ -208,6 +252,27 @@ export function SaveSettings(input: $models.Settings): $CancellablePromise<$mode
 }
 
 /**
+ * ScanLocalResources scans a local .minecraft directory or ZIP without writing the target.
+ */
+export function ScanLocalResources(input: $models.ScanInput): $CancellablePromise<string> {
+    return $Call.ByID(4210824529, input);
+}
+
+/**
+ * StartLocalImport starts writing a previously scanned plan.
+ */
+export function StartLocalImport(scanID: string, policy: $models.ImportPolicy): $CancellablePromise<string> {
+    return $Call.ByID(2732569998, scanID, policy);
+}
+
+/**
+ * StopAllInstances requests a graceful stop for every running game.
+ */
+export function StopAllInstances(): $CancellablePromise<void> {
+    return $Call.ByID(157710281);
+}
+
+/**
  * StopInstance stops the game process group for an instance.
  */
 export function StopInstance(instanceID: string): $CancellablePromise<void> {
@@ -219,6 +284,14 @@ export function StopInstance(instanceID: string): $CancellablePromise<void> {
  */
 export function UpdateInstance(input: $models.Instance): $CancellablePromise<$models.Instance> {
     return $Call.ByID(1138923958, input);
+}
+
+/**
+ * VerifyLocal checks an instance version against the local shared directory
+ * without fetching metadata from the network.
+ */
+export function VerifyLocal(instanceID: string): $CancellablePromise<string> {
+    return $Call.ByID(2183248872, instanceID);
 }
 
 /**

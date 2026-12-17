@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import AppSidebar from './components/AppSidebar.vue'
 import Icon from './components/Icon.vue'
+import ImportResourceModal from './components/ImportResourceModal.vue'
 import * as Launcher from '../bindings/mc-launcher/uiapp/wails/launcherservice'
 import type { BackupInfo, Instance as ApiInstance, InstanceInput, RuntimeSource, RuntimeState, Settings, WorldInfo } from '../bindings/mc-launcher/uiapp/wails/models'
 import type { Instance, InstanceIcon } from './types'
@@ -32,6 +33,18 @@ interface TaskResult {
   attempt?: number
   errorKind?: string
   url?: string
+  data?: unknown
+}
+
+interface LocalScanResult {
+  counts?: {
+    total: number
+    copy: number
+    skipValid: number
+    skipInvalid: number
+    missing: number
+    invalid: number
+  }
 }
 
 interface TaskFailure {
@@ -106,6 +119,8 @@ const visibleRuntimeSources = computed(() => runtimeSources.value.filter((source
 const showFirstRun = ref(false)
 const firstRunName = ref('Steve')
 const firstRunUuid = ref('')
+
+const showImport = ref(false)
 
 const showSaves = ref(false)
 const worlds = ref<WorldInfo[]>([])
@@ -362,7 +377,29 @@ async function autoVerify(id: string) {
   if (selectedId.value !== id) return
   if (preparing.value || processState.value.running) return
   if (!instances.value.some((inst) => inst.id === id)) return
-  await onPrepare()
+  let local = false
+  try {
+    local = await Launcher.HasLocalVersion(id)
+  } catch {
+    // Fall back to the online prepare path when the local check is unavailable.
+  }
+  if (local) await onLocalVerify(id)
+  else await onPrepare()
+}
+
+async function onLocalVerify(id: string) {
+  try {
+    const task = await Launcher.VerifyLocal(id)
+    taskId.value = task
+    preparing.value = true
+    errorMessage.value = ''
+    taskFailure.value = null
+    progress.value = { stage: '本地校验', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' }
+    consumePending(task)
+  } catch (err) {
+    errorMessage.value = '本地校验失败：' + readError(err)
+    taskFailure.value = null
+  }
 }
 
 async function enterSelectedInstance() {
@@ -387,6 +424,26 @@ async function selectInstance(id: string) {
 function onNew() {
   draft.value = emptyDraft()
   showCreate.value = true
+}
+
+function openImport() {
+  showImport.value = true
+}
+
+function onImported(payload: { instanceId: string; verified: boolean; missing: number; invalid: number }) {
+  if (payload.instanceId) {
+    if (payload.verified) {
+      prepared.add(payload.instanceId)
+      errorMessage.value = ''
+      taskFailure.value = null
+    } else {
+      prepared.delete(payload.instanceId)
+    }
+  }
+  void refresh()
+  if (payload.verified) showToast('离线资源导入完成，本地校验通过')
+  else if (payload.missing || payload.invalid) showToast(`离线资源已导入，仍有 ${payload.missing + payload.invalid} 个文件未通过校验`)
+  else showToast('离线资源导入完成')
 }
 
 async function onCreate() {
@@ -497,6 +554,7 @@ async function onPrepare() {
   try {
     const id = await Launcher.Prepare(selected.value.id)
     taskId.value = id
+    consumePending(id)
     preparing.value = true
     clearTaskFailure()
     progress.value = { stage: '启动任务', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' }
@@ -669,6 +727,7 @@ async function installRuntime(source: RuntimeSource) {
   try {
     const id = await Launcher.InstallRuntimeSource(source.id)
     taskId.value = id
+    consumePending(id)
     preparing.value = true
     clearTaskFailure()
     progress.value = { stage: '下载运行时', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: source.label }
@@ -731,6 +790,7 @@ async function onLaunch() {
   try {
     const id = await Launcher.LaunchInstance(selected.value.id)
     taskId.value = id
+    consumePending(id)
     preparing.value = true
     clearTaskFailure()
     progress.value = { stage: '启动游戏', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' }
@@ -752,6 +812,74 @@ async function onStop() {
   }
 }
 
+const pendingResults = new Map<string, TaskResult>()
+
+function rememberPending(result: TaskResult) {
+  if (!result.taskId) return
+  pendingResults.set(result.taskId, result)
+  if (pendingResults.size > 20) pendingResults.delete(pendingResults.keys().next().value as string)
+}
+
+function consumePending(taskIdValue: string) {
+  const result = pendingResults.get(taskIdValue)
+  if (!result) return
+  pendingResults.delete(taskIdValue)
+  if (result.ok) handleTaskDone(result)
+  else handleTaskFailed(result)
+}
+
+function handleTaskDone(result: TaskResult) {
+  preparing.value = false
+  taskId.value = ''
+  if (result.kind === 'launch') {
+    if (result.instanceId) startPolling(result.instanceId)
+    showToast('游戏已启动')
+    return
+  }
+  if (result.kind === 'runtime') {
+    void refreshRuntime()
+    showToast('运行时已安装')
+    return
+  }
+  if (result.kind === 'verify-local') {
+    const counts = (result.data as LocalScanResult | undefined)?.counts
+    const invalid = (counts?.invalid || 0) + (counts?.skipInvalid || 0)
+    const missing = counts?.missing || 0
+    const ok = !!counts && missing === 0 && invalid === 0
+    if (result.instanceId) {
+      if (ok) prepared.add(result.instanceId)
+      else prepared.delete(result.instanceId)
+    }
+    errorMessage.value = ok ? '' : `本地校验未通过：缺失 ${missing} 个，无效 ${invalid} 个文件`
+    taskFailure.value = null
+    progress.value = { ...progress.value, stage: '完成', done: progress.value.total, message: ok ? '本地校验通过' : '本地校验未通过' }
+    void refresh()
+    showToast(ok ? '本地校验通过' : errorMessage.value)
+    return
+  }
+  if (result.instanceId) prepared.add(result.instanceId)
+  progress.value = { ...progress.value, stage: '完成', done: progress.value.total, message: '资源准备完成' }
+  void refresh()
+  showToast('资源准备完成')
+}
+
+function handleTaskFailed(result: TaskResult) {
+  preparing.value = false
+  taskId.value = ''
+  const prefix = result.kind === 'launch' ? '启动失败：' : result.kind === 'runtime' ? '运行时安装失败：' : result.kind === 'verify-local' ? '本地校验失败：' : '准备失败：'
+  errorMessage.value = result.canceled ? '已取消，已完成文件保留' : prefix + result.message
+  taskFailure.value = result.canceled ? null : {
+    message: result.message,
+    kind: result.kind,
+    source: result.source || '',
+    host: result.host || '',
+    attempt: result.attempt || 0,
+    errorKind: result.errorKind || '',
+    url: result.url || '',
+  }
+  showToast(errorMessage.value)
+}
+
 onMounted(async () => {
   offProgress = Events.On('task:progress', (event) => {
     const p = event.data as TaskProgress
@@ -770,41 +898,19 @@ onMounted(async () => {
   })
   offDone = Events.On('task:done', (event) => {
     const result = event.data as TaskResult
-    if (!taskId.value || result.taskId !== taskId.value) return
-    preparing.value = false
-    taskId.value = ''
-    if (result.kind === 'launch') {
-      if (result.instanceId) startPolling(result.instanceId)
-      showToast('游戏已启动')
+    if (!taskId.value || result.taskId !== taskId.value) {
+      rememberPending(result)
       return
     }
-    if (result.kind === 'runtime') {
-      void refreshRuntime()
-      showToast('运行时已安装')
-      return
-    }
-    if (result.instanceId) prepared.add(result.instanceId)
-    progress.value = { ...progress.value, stage: '完成', done: progress.value.total, message: '资源准备完成' }
-    void refresh()
-    showToast('资源准备完成')
+    handleTaskDone(result)
   })
   offFailed = Events.On('task:failed', (event) => {
     const result = event.data as TaskResult
-    if (!taskId.value || result.taskId !== taskId.value) return
-    preparing.value = false
-    taskId.value = ''
-    const prefix = result.kind === 'launch' ? '启动失败：' : result.kind === 'runtime' ? '运行时安装失败：' : '准备失败：'
-    errorMessage.value = result.canceled ? '已取消，已完成文件保留' : prefix + result.message
-    taskFailure.value = result.canceled ? null : {
-      message: result.message,
-      kind: result.kind,
-      source: result.source || '',
-      host: result.host || '',
-      attempt: result.attempt || 0,
-      errorKind: result.errorKind || '',
-      url: result.url || '',
+    if (!taskId.value || result.taskId !== taskId.value) {
+      rememberPending(result)
+      return
     }
-    showToast(errorMessage.value)
+    handleTaskFailed(result)
   })
 
   try {
@@ -949,10 +1055,14 @@ onBeforeUnmount(() => {
                   <Icon name="shield" />校验资源
                 </button>
                 <button type="button" class="btn btn-ghost" @click="onReveal"><Icon name="folder" />打开目录</button>
+                <button type="button" class="btn btn-ghost" @click="openImport"><Icon name="download" />导入离线资源</button>
               </template>
-              <button v-else type="button" class="btn btn-primary btn-lg" @click="onNew">
-                <Icon name="plus" />新建实例
-              </button>
+              <template v-else>
+                <button type="button" class="btn btn-primary btn-lg" @click="onNew">
+                  <Icon name="plus" />新建实例
+                </button>
+                <button type="button" class="btn btn-ghost" @click="openImport"><Icon name="download" />导入离线资源</button>
+              </template>
             </div>
           </div>
           <div class="hero-art">
@@ -1341,6 +1451,14 @@ onBeforeUnmount(() => {
         </form>
       </div>
     </div>
+
+    <ImportResourceModal
+      v-if="showImport"
+      :version="hasSelection ? selected.version : ''"
+      :instance-id="selectedId"
+      @close="showImport = false"
+      @imported="onImported"
+    />
 
     <div v-if="showLogs" class="modal-backdrop" @click.self="showLogs = false">
       <div class="modal modal-logs" role="dialog" aria-modal="true" aria-labelledby="logs-title">

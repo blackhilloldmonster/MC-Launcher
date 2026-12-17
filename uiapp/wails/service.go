@@ -37,17 +37,28 @@ type LauncherService struct {
 	processMu    sync.Mutex
 	processes    map[string]*proc.Process
 	lastExit     map[string]proc.Exit
+
+	scanMu       sync.Mutex
+	scans        map[string]scanEntry
+	importMu     sync.Mutex
+	importActive bool
+	stagingRoot  string
+	targetRoot   string
 }
 
 // NewLauncherService creates the service registered with Wails.
 func NewLauncherService(instances *instance.Store) *LauncherService {
 	support := supportDir()
+	home, _ := os.UserHomeDir()
 	return &LauncherService{
 		instances:    instances,
 		tasks:        NewTaskManager(),
 		settingsPath: filepath.Join(support, "settings.json"),
 		processes:    map[string]*proc.Process{},
 		lastExit:     map[string]proc.Exit{},
+		scans:        map[string]scanEntry{},
+		stagingRoot:  filepath.Join(support, "cache", "import"),
+		targetRoot:   filepath.Join(home, ".minecraft"),
 	}
 }
 
@@ -399,11 +410,7 @@ func (s *LauncherService) launchInstance(ctx context.Context, instanceID string,
 		return nil, err
 	}
 	minecraftDir := filepath.Join(home, ".minecraft")
-	manifest, err := s.fetchManifest(ctx, snap)
-	if err != nil {
-		return nil, err
-	}
-	version, err := s.resolveVersion(ctx, snap, manifest, inst.VersionID, minecraftDir)
+	version, err := s.resolveVersionForInstance(ctx, snap, inst.VersionID, minecraftDir)
 	if err != nil {
 		return nil, err
 	}
@@ -796,6 +803,24 @@ func (s *LauncherService) javaForVersion(ctx context.Context, versionID string) 
 	return version.JavaVersion.Component, version.JavaVersion.MajorVersion, nil
 }
 
+// resolveVersionForInstance prefers the locally imported version JSON so an
+// offline import can be prepared and launched without fetching the manifest.
+func (s *LauncherService) resolveVersionForInstance(ctx context.Context, snap source.Snapshot, versionID, minecraftDir string) (*meta.VersionDetail, error) {
+	if version, err := meta.Resolve(versionID, func(id string) (*meta.VersionDetail, error) {
+		return meta.LoadVersionDir(filepath.Join(minecraftDir, "versions"), id)
+	}); err == nil {
+		return version, nil
+	}
+	manifest, err := s.fetchManifest(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := meta.FindSummary(manifest, versionID); !ok {
+		return nil, fmt.Errorf("版本 %s 不在清单中", versionID)
+	}
+	return s.resolveVersion(ctx, snap, manifest, versionID, minecraftDir)
+}
+
 func (s *LauncherService) prepare(ctx context.Context, instanceID string, snap source.Snapshot, report func(TaskProgress)) error {
 	inst, err := s.instances.Load(instanceID)
 	if err != nil {
@@ -807,15 +832,8 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, snap s
 	}
 	appDir := s.appDir()
 	minecraftDir := filepath.Join(home, ".minecraft")
-	manifest, err := s.fetchManifest(ctx, snap)
-	if err != nil {
-		return err
-	}
-	if _, ok := meta.FindSummary(manifest, inst.VersionID); !ok {
-		return fmt.Errorf("版本 %s 不在清单中", inst.VersionID)
-	}
 	report(TaskProgress{Stage: "解析版本", Message: inst.VersionID})
-	version, err := s.resolveVersion(ctx, snap, manifest, inst.VersionID, minecraftDir)
+	version, err := s.resolveVersionForInstance(ctx, snap, inst.VersionID, minecraftDir)
 	if err != nil {
 		return err
 	}

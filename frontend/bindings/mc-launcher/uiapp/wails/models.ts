@@ -14,6 +14,49 @@ export interface BackupInfo {
 }
 
 /**
+ * ImportPolicy controls whether invalid target files may be replaced.
+ */
+export interface ImportPolicy {
+    "overwriteInvalid": boolean;
+}
+
+/**
+ * ImportPreflight is recomputed after scanning and again before writing.
+ */
+export interface ImportPreflight {
+    "scanId": string;
+    "targetRoot": string;
+    "resourceBytes": number;
+    "safetyBytes": number;
+    "requiredBytes": number;
+    "freeBytes": number;
+    "sufficient": boolean;
+    "writable": boolean;
+    "running": ImportRunning[] | null;
+    "blocking": string;
+    "detail"?: string;
+}
+
+/**
+ * ImportRunning identifies a game process that blocks shared-resource writes.
+ */
+export interface ImportRunning {
+    "id": string;
+    "name": string;
+    "versionId": string;
+}
+
+/**
+ * ImportStatus is the pre-scan view of the shared target directory.
+ */
+export interface ImportStatus {
+    "targetRoot": string;
+    "freeBytes": number;
+    "running": ImportRunning[] | null;
+    "targetError"?: string;
+}
+
+/**
  * Instance is the UI-facing instance DTO.
  */
 export interface Instance {
@@ -81,6 +124,16 @@ export interface RuntimeState {
     "status": string;
     "path": string;
     "source": string;
+}
+
+/**
+ * ScanInput is the local directory or ZIP selected for an offline import.
+ */
+export interface ScanInput {
+    "sourcePath": string;
+    "targetRoot": string;
+    "mode": string;
+    "versions": string[] | null;
 }
 
 /**
