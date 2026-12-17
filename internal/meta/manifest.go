@@ -27,6 +27,15 @@ var retryBackoff = []time.Duration{time.Second, 3 * time.Second}
 // refresh is true. If the network fails, a stale cache is returned when
 // available.
 func FetchManifest(ctx context.Context, client *http.Client, cachePath string, refresh bool) (*Manifest, error) {
+	return FetchManifestFrom(ctx, client, ManifestURL, cachePath, refresh)
+}
+
+// FetchManifestFrom fetches a manifest from a specific URL. Callers use this
+// to inject a mirror URL without changing the cache or parsing behavior.
+func FetchManifestFrom(ctx context.Context, client *http.Client, manifestURL, cachePath string, refresh bool) (*Manifest, error) {
+	if manifestURL == "" {
+		return nil, fmt.Errorf("manifest URL is empty")
+	}
 	if !refresh {
 		if manifest, err := loadManifestIfFresh(cachePath, ManifestCacheMaxAge); err == nil {
 			return manifest, nil
@@ -35,7 +44,7 @@ func FetchManifest(ctx context.Context, client *http.Client, cachePath string, r
 
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		manifest, err := fetchManifestOnce(ctx, client)
+		manifest, err := fetchManifestOnce(ctx, client, manifestURL)
 		if err == nil {
 			if cachePath != "" {
 				_ = store.WriteJSON(cachePath, manifest)
@@ -56,9 +65,9 @@ func FetchManifest(ctx context.Context, client *http.Client, cachePath string, r
 	return nil, fmt.Errorf("fetch manifest: %w", lastErr)
 }
 
-func fetchManifestOnce(ctx context.Context, client *http.Client) (*Manifest, error) {
+func fetchManifestOnce(ctx context.Context, client *http.Client, manifestURL string) (*Manifest, error) {
 	var manifest Manifest
-	if err := fetchJSON(ctx, client, ManifestURL, &manifest); err != nil {
+	if err := fetchJSON(ctx, client, manifestURL, &manifest); err != nil {
 		return nil, err
 	}
 	if len(manifest.Versions) == 0 {

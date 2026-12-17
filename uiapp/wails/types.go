@@ -26,13 +26,14 @@ type InstanceInput struct {
 
 // Settings is the UI-facing settings DTO.
 type Settings struct {
-	PlayerName    string `json:"playerName"`
-	PlayerUUID    string `json:"playerUuid"`
-	FirstRun      bool   `json:"firstRun"`
-	Concurrency   int    `json:"concurrency"`
-	LogKeep       int    `json:"logKeep"`
-	Theme         string `json:"theme"`
-	TrayIconStyle string `json:"trayIconStyle"`
+	PlayerName     string `json:"playerName"`
+	PlayerUUID     string `json:"playerUuid"`
+	FirstRun       bool   `json:"firstRun"`
+	Concurrency    int    `json:"concurrency"`
+	LogKeep        int    `json:"logKeep"`
+	Theme          string `json:"theme"`
+	TrayIconStyle  string `json:"trayIconStyle"`
+	DownloadSource string `json:"downloadSource"`
 }
 
 // RuntimeState is the UI-facing runtime status DTO.
@@ -80,14 +81,15 @@ type BackupInfo struct {
 
 // RuntimeSource is a selectable direct JRE download.
 type RuntimeSource struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Version   string `json:"version"`
-	Major     int    `json:"major"`
-	Component string `json:"component"`
-	Platform  string `json:"platform"`
-	URL       string `json:"url"`
-	Size      int64  `json:"size"`
-	SHA256    string `json:"sha256"`
-	Note      string `json:"note"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label"`
+	Version    string   `json:"version"`
+	Major      int      `json:"major"`
+	Component  string   `json:"component"`
+	Platform   string   `json:"platform"`
+	URL        string   `json:"url"`
+	MirrorURLs []string `json:"mirrorUrls,omitempty"`
+	Size       int64    `json:"size"`
+	SHA256     string   `json:"sha256"`
+	Note       string   `json:"note"`
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mc-launcher/internal/instance"
+	"mc-launcher/internal/source"
 )
 
 func newTestStore(t *testing.T) (*instance.Store, error) {
@@ -35,6 +36,9 @@ func TestServicePingAndSettings(t *testing.T) {
 	if settings.PlayerUUID == "" {
 		t.Fatal("PlayerUUID should be derived from PlayerName")
 	}
+	if settings.DownloadSource != "auto" {
+		t.Fatalf("default download source = %q", settings.DownloadSource)
+	}
 }
 
 func TestSettingsPersist(t *testing.T) {
@@ -54,7 +58,7 @@ func TestSettingsPersist(t *testing.T) {
 		t.Fatalf("saved settings should be onboarded with UUID: %+v", saved)
 	}
 	loaded := s.GetSettings()
-	if loaded.PlayerName != "Alex_01" || loaded.Concurrency != 6 || loaded.LogKeep != 12 || loaded.Theme != "light" || loaded.TrayIconStyle != "mono" {
+	if loaded.PlayerName != "Alex_01" || loaded.Concurrency != 6 || loaded.LogKeep != 12 || loaded.Theme != "light" || loaded.TrayIconStyle != "mono" || loaded.DownloadSource != "auto" {
 		t.Fatalf("loaded settings = %+v", loaded)
 	}
 	if loaded.FirstRun || loaded.PlayerUUID != saved.PlayerUUID {
@@ -124,6 +128,7 @@ func TestSettingsValidation(t *testing.T) {
 		{PlayerName: "Steve", Concurrency: 8, LogKeep: 0, Theme: "system"},
 		{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "blue"},
 		{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "system", TrayIconStyle: "blue"},
+		{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "system", DownloadSource: "bogus"},
 	}
 	for i, input := range cases {
 		if _, err := s.SaveSettings(input); err == nil {
@@ -323,5 +328,23 @@ func TestRuntimeSources(t *testing.T) {
 		if source.ID == "" || source.Component == "" || source.URL == "" || source.SHA256 == "" {
 			t.Fatalf("incomplete source: %+v", source)
 		}
+		if len(source.MirrorURLs) == 0 {
+			t.Fatalf("source has no domestic mirror: %+v", source)
+		}
+	}
+}
+
+func TestDownloadSnapshotFromSettings(t *testing.T) {
+	s := NewLauncherService(nil)
+	s.settingsPath = filepath.Join(t.TempDir(), "settings.json")
+	if _, err := s.SaveSettings(Settings{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "system", DownloadSource: "official"}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.downloadSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.ID != source.Official || snap.Primary.ID != source.Official || len(snap.Fallbacks) != 0 {
+		t.Fatalf("snapshot = %+v", snap)
 	}
 }

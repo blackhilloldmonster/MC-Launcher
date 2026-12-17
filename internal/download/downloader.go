@@ -8,8 +8,11 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,6 +26,7 @@ import (
 // recommended. SkipHashOnSizeMatch is used by assets (FR-06).
 type File struct {
 	URL                 string
+	FallbackURLs        []string
 	Path                string
 	SHA1                string
 	SHA256              string
@@ -46,24 +50,42 @@ type Progress struct {
 
 // Downloader downloads files with a bounded worker pool.
 type Downloader struct {
-	Client      *http.Client
-	Concurrency int
-	Retries     int
-	UserAgent   string
-	Progress    func(Progress)
+	Client         *http.Client
+	Concurrency    int
+	Retries        int
+	RequestTimeout time.Duration
+	UserAgent      string
+	Progress       func(Progress)
 }
 
 // New returns a downloader with defaults suitable for the target machine.
 func New(client *http.Client) *Downloader {
 	if client == nil {
-		client = &http.Client{Timeout: 0}
+		client = NewHTTPClient()
 	}
 	return &Downloader{
-		Client:      client,
-		Concurrency: 8,
-		Retries:     3,
-		UserAgent:   "MC-Launcher/0.0.1 (macOS; offline launcher)",
+		Client:         client,
+		Concurrency:    8,
+		Retries:        3,
+		RequestTimeout: 30 * time.Minute,
+		UserAgent:      "MC-Launcher/0.0.1 (macOS; offline launcher)",
 	}
+}
+
+// NewHTTPClient returns a client with connection/header timeouts. The total
+// body time is controlled per request by Downloader.RequestTimeout so large
+// assets are not cut off by a single global client timeout.
+func NewHTTPClient() *http.Client {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &http.Client{Transport: transport}
 }
 
 // Download downloads all required files. Completed files are kept on cancel.
@@ -76,7 +98,7 @@ func (d *Downloader) Download(ctx context.Context, files []File) error {
 	}
 	client := d.Client
 	if client == nil {
-		client = &http.Client{Timeout: 0}
+		client = NewHTTPClient()
 	}
 	workers := d.Concurrency
 	if workers <= 0 {
@@ -215,7 +237,8 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, file File, 
 			return nil
 		}
 	}
-	if file.URL == "" {
+	urls := downloadURLs(file)
+	if len(urls) == 0 {
 		if file.Optional {
 			return nil
 		}
@@ -223,27 +246,67 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, file File, 
 	}
 
 	var lastErr error
-	for attempt := 0; attempt < retries; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt) * time.Second):
+	for _, rawURL := range urls {
+		attemptFile := file
+		attemptFile.URL = rawURL
+		for attempt := 1; attempt <= retries; attempt++ {
+			if attempt > 1 {
+				select {
+				case <-ctx.Done():
+					return asDownloadError(ctx.Err(), attemptFile, attempt)
+				case <-time.After(retryDelay(attempt - 1)):
+				}
 			}
+			if err := d.downloadOnce(ctx, client, attemptFile, onBytes); err != nil {
+				lastErr = asDownloadError(err, attemptFile, attempt)
+				var de *DownloadError
+				if errors.As(lastErr, &de) {
+					if de.Kind == KindCanceled {
+						return lastErr
+					}
+					if !de.Retryable() {
+						break
+					}
+				}
+				continue
+			}
+			return nil
 		}
-		if err := d.downloadOnce(ctx, client, file, onBytes); err != nil {
-			lastErr = err
-			continue
-		}
-		return nil
 	}
 	return lastErr
 }
 
+func downloadURLs(file File) []string {
+	out := make([]string, 0, 1+len(file.FallbackURLs))
+	seen := map[string]bool{}
+	for _, rawURL := range append([]string{file.URL}, file.FallbackURLs...) {
+		if rawURL == "" || seen[rawURL] {
+			continue
+		}
+		seen[rawURL] = true
+		out = append(out, rawURL)
+	}
+	return out
+}
+
+func retryDelay(retry int) time.Duration {
+	if retry <= 0 {
+		return 0
+	}
+	base := time.Duration(retry) * time.Second
+	return base + time.Duration(rand.Int63n(int64(250*time.Millisecond)))
+}
+
 func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file File, onBytes func(int64)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, file.URL, nil)
+	reqCtx := ctx
+	if d.RequestTimeout > 0 {
+		var cancel context.CancelFunc
+		reqCtx, cancel = context.WithTimeout(ctx, d.RequestTimeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, file.URL, nil)
 	if err != nil {
-		return err
+		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
 	userAgent := d.UserAgent
 	if userAgent == "" {
@@ -252,17 +315,23 @@ func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return classifyTransportError(err, file, 0)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s returned HTTP %d", file.URL, resp.StatusCode)
+		return &DownloadError{
+			Kind:       kindForStatus(resp.StatusCode),
+			URL:        file.URL,
+			Path:       file.Path,
+			StatusCode: resp.StatusCode,
+			Err:        fmt.Errorf("%s returned HTTP %d", file.URL, resp.StatusCode),
+		}
 	}
 
 	part := file.Path + ".part"
 	f, err := os.Create(part)
 	if err != nil {
-		return err
+		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
 	var current int64
 	defer func() {
@@ -284,35 +353,42 @@ func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(part)
-		return copyErr
+		if errors.Is(copyErr, io.ErrUnexpectedEOF) {
+			return &DownloadError{Kind: KindTruncated, URL: file.URL, Path: file.Path, Err: copyErr}
+		}
+		return classifyTransportError(copyErr, file, 0)
 	}
 	if closeErr != nil {
 		_ = os.Remove(part)
-		return closeErr
+		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: closeErr}
 	}
 	if file.Size > 0 && written != file.Size {
 		_ = os.Remove(part)
-		return fmt.Errorf("size mismatch: got %d, want %d", written, file.Size)
+		return &DownloadError{Kind: KindTruncated, URL: file.URL, Path: file.Path, Err: fmt.Errorf("size mismatch: got %d, want %d", written, file.Size)}
 	}
 	if file.SHA1 != "" {
 		got := hex.EncodeToString(hasher.Sum(nil))
 		if !strings.EqualFold(got, file.SHA1) {
 			_ = os.Remove(part)
-			return fmt.Errorf("sha1 mismatch: got %s, want %s", got, file.SHA1)
+			return &DownloadError{Kind: KindChecksum, URL: file.URL, Path: file.Path, Err: fmt.Errorf("sha1 mismatch: got %s, want %s", got, file.SHA1)}
 		}
 	}
 	if file.SHA256 != "" {
 		got := hex.EncodeToString(hasher256.Sum(nil))
 		if !strings.EqualFold(got, file.SHA256) {
 			_ = os.Remove(part)
-			return fmt.Errorf("sha256 mismatch: got %s, want %s", got, file.SHA256)
+			return &DownloadError{Kind: KindChecksum, URL: file.URL, Path: file.Path, Err: fmt.Errorf("sha256 mismatch: got %s, want %s", got, file.SHA256)}
 		}
 	}
 	if err := os.Chmod(part, 0o644); err != nil {
 		_ = os.Remove(part)
-		return err
+		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
-	return os.Rename(part, file.Path)
+	if err := os.Rename(part, file.Path); err != nil {
+		_ = os.Remove(part)
+		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
+	}
+	return nil
 }
 
 type progressReader struct {

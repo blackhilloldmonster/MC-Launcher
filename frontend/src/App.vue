@@ -27,6 +27,21 @@ interface TaskResult {
   ok: boolean
   canceled: boolean
   message: string
+  source?: string
+  host?: string
+  attempt?: number
+  errorKind?: string
+  url?: string
+}
+
+interface TaskFailure {
+  message: string
+  kind: string
+  source: string
+  host: string
+  attempt: number
+  errorKind: string
+  url: string
 }
 
 interface ProcessState {
@@ -58,6 +73,7 @@ const taskId = ref('')
 const progress = ref({ stage: '', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' })
 const processState = ref<ProcessState>({ running: false, pid: 0, logPath: '', exitCode: 0, finished: false, message: '未启动', crashReport: '' })
 const errorMessage = ref('')
+const taskFailure = ref<TaskFailure | null>(null)
 const logs = ref<string[]>([])
 const showLogs = ref(false)
 const logPaused = ref(false)
@@ -152,6 +168,7 @@ function emptySettings(): Settings {
     logKeep: 10,
     theme: 'system',
     trayIconStyle: 'color',
+    downloadSource: 'auto',
   }
 }
 
@@ -434,6 +451,44 @@ async function onDeleteInstance() {
   }
 }
 
+function clearTaskFailure() {
+  errorMessage.value = ''
+  taskFailure.value = null
+}
+
+async function retryFailure() {
+  const kind = taskFailure.value?.kind
+  if (kind === 'runtime') {
+    await openSettings()
+    showToast('请在设置中重新安装运行时')
+    return
+  }
+  clearTaskFailure()
+  if (kind === 'launch') {
+    await onLaunch()
+  } else {
+    await onPrepare()
+  }
+}
+
+async function copyFailureURL() {
+  const url = taskFailure.value?.url
+  if (!url) {
+    showToast('没有可复制的下载链接')
+    return
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+      showToast('下载链接已复制')
+      return
+    }
+  } catch {
+    // Fall through to the selection-based copy path.
+  }
+  showToast(fallbackCopy(url) ? '下载链接已复制' : '复制失败，请手动选择')
+}
+
 async function onPrepare() {
   if (!hasSelection.value) {
     onNew()
@@ -443,7 +498,7 @@ async function onPrepare() {
     const id = await Launcher.Prepare(selected.value.id)
     taskId.value = id
     preparing.value = true
-    errorMessage.value = ''
+    clearTaskFailure()
     progress.value = { stage: '启动任务', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' }
   } catch (err) {
     errorMessage.value = '准备失败：' + readError(err)
@@ -615,7 +670,7 @@ async function installRuntime(source: RuntimeSource) {
     const id = await Launcher.InstallRuntimeSource(source.id)
     taskId.value = id
     preparing.value = true
-    errorMessage.value = ''
+    clearTaskFailure()
     progress.value = { stage: '下载运行时', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: source.label }
     showToast('开始下载 ' + source.label)
   } catch (err) {
@@ -677,7 +732,7 @@ async function onLaunch() {
     const id = await Launcher.LaunchInstance(selected.value.id)
     taskId.value = id
     preparing.value = true
-    errorMessage.value = ''
+    clearTaskFailure()
     progress.value = { stage: '启动游戏', done: 0, total: 0, bytesDone: 0, bytesTotal: 0, speed: '', eta: '', message: '' }
     showToast('正在准备并启动游戏')
   } catch (err) {
@@ -738,7 +793,17 @@ onMounted(async () => {
     if (!taskId.value || result.taskId !== taskId.value) return
     preparing.value = false
     taskId.value = ''
-    errorMessage.value = result.canceled ? '已取消，已完成文件保留' : (result.kind === 'launch' ? '启动失败：' : '准备失败：') + result.message
+    const prefix = result.kind === 'launch' ? '启动失败：' : result.kind === 'runtime' ? '运行时安装失败：' : '准备失败：'
+    errorMessage.value = result.canceled ? '已取消，已完成文件保留' : prefix + result.message
+    taskFailure.value = result.canceled ? null : {
+      message: result.message,
+      kind: result.kind,
+      source: result.source || '',
+      host: result.host || '',
+      attempt: result.attempt || 0,
+      errorKind: result.errorKind || '',
+      url: result.url || '',
+    }
     showToast(errorMessage.value)
   })
 
@@ -831,9 +896,21 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <div v-if="errorMessage" class="runtime-banner" role="alert">
-          <span>{{ errorMessage }}</span>
-          <button type="button" class="btn btn-sm" @click="errorMessage = ''; onPrepare()">重试</button>
+        <div v-if="errorMessage" class="runtime-banner failure-banner" role="alert">
+          <div class="failure-main">
+            <strong>{{ errorMessage }}</strong>
+            <small v-if="taskFailure" class="failure-meta">
+              <span v-if="taskFailure.source">源：{{ taskFailure.source === 'china' ? '国内镜像' : taskFailure.source === 'official' ? '官方源' : taskFailure.source }}</span>
+              <span v-if="taskFailure.host">主机：{{ taskFailure.host }}</span>
+              <span v-if="taskFailure.attempt">尝试：第 {{ taskFailure.attempt }} 次</span>
+              <span v-if="taskFailure.errorKind">类型：{{ taskFailure.errorKind }}</span>
+            </small>
+          </div>
+          <div class="failure-actions">
+            <button type="button" class="btn btn-sm" @click="retryFailure">重试</button>
+            <button v-if="taskFailure?.url" type="button" class="btn btn-sm" @click="copyFailureURL">复制链接</button>
+            <button type="button" class="btn btn-sm" @click="openSettings">切换下载源</button>
+          </div>
         </div>
 
         <section class="hero">
@@ -1218,6 +1295,15 @@ onBeforeUnmount(() => {
             </select>
             <small>关闭主界面后程序保留在菜单栏；点击托盘图标可重新打开。</small>
           </label>
+          <label class="field">
+            <span>下载源</span>
+            <select v-model="settingsDraft.downloadSource">
+              <option value="auto">自动（国内镜像优先，失败回退官方）</option>
+              <option value="china">国内镜像</option>
+              <option value="official">官方源</option>
+            </select>
+            <small>切换只影响新任务；正在进行的准备/启动继续使用开始时的源。</small>
+          </label>
           <div class="field">
             <span>运行时管理</span>
             <div class="runtime-list">
@@ -1236,6 +1322,7 @@ onBeforeUnmount(() => {
                   <strong>{{ source.label }}</strong>
                   <small>{{ source.version }} · {{ source.note }}</small>
                   <small class="mono">SHA-256 {{ source.sha256.slice(0, 10) }}…</small>
+                  <small v-if="source.mirrorUrls?.length" class="mono">国内镜像：可用</small>
                   <small class="mono source-url">{{ source.url }}</small>
                 </div>
                 <button type="button" class="btn btn-sm" :disabled="preparing" @click="installRuntime(source)">安装</button>

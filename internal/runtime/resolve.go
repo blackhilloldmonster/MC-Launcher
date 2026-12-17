@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mc-launcher/internal/download"
+	sourcepkg "mc-launcher/internal/source"
 )
 
 // Resolved is the selected Java executable and its provenance.
@@ -33,6 +34,7 @@ type ResolveOptions struct {
 	Platform        string
 	RuntimesRoot    string
 	OSSBaseURL      string
+	Snapshot        sourcepkg.Snapshot
 	Client          *http.Client
 	Downloader      *download.Downloader
 	SystemJavaPaths []string
@@ -75,6 +77,22 @@ func Resolve(ctx context.Context, opts ResolveOptions) (*Resolved, error) {
 						}, nil
 					}
 				}
+			}
+		}
+	}
+
+	if opts.Snapshot.ID != "" && opts.RuntimesRoot != "" && opts.Component != "" {
+		if src, ok := FindFor(opts.Component, platform, opts.Major); ok {
+			attempted = append(attempted, "catalog:"+src.ID)
+			path, installErr := InstallSourceWithSnapshot(ctx, src, opts.RuntimesRoot, opts.Downloader, opts.Snapshot)
+			if installErr == nil {
+				return &Resolved{
+					Path:      filepath.Join(path, filepath.FromSlash(javaBin)),
+					Source:    "catalog",
+					Component: src.Component,
+					Version:   src.Version,
+					Major:     src.Major,
+				}, nil
 			}
 		}
 	}

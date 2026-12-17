@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mc-launcher/internal/download"
 	"mc-launcher/internal/store"
 )
 
@@ -55,7 +56,7 @@ func FetchIndex(ctx context.Context, client *http.Client, baseURL, cachePath str
 		maxAge = time.Hour
 	}
 	if client == nil {
-		client = &http.Client{}
+		client = download.NewHTTPClient()
 	}
 
 	var cached *Index

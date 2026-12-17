@@ -1021,6 +1021,37 @@ h1 {
   font-size: 11.5px;
 }
 
+.failure-banner {
+  align-items: flex-start;
+}
+
+.failure-main {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.failure-main strong {
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.failure-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.failure-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+}
+
 /* ===== Prepare progress ===== */
 .progress-card {
   margin: 0 0 14px;

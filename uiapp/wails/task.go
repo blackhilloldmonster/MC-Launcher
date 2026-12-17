@@ -2,11 +2,16 @@ package wails
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"mc-launcher/internal/download"
 )
 
 // TaskProgress is emitted as task:progress.
@@ -32,6 +37,11 @@ type TaskResult struct {
 	OK         bool   `json:"ok"`
 	Canceled   bool   `json:"canceled"`
 	Message    string `json:"message"`
+	Source     string `json:"source,omitempty"`
+	Host       string `json:"host,omitempty"`
+	Attempt    int    `json:"attempt,omitempty"`
+	ErrorKind  string `json:"errorKind,omitempty"`
+	URL        string `json:"url,omitempty"`
 }
 
 type taskState struct {
@@ -93,7 +103,15 @@ func (m *TaskManager) Start(kind, instanceID string, fn func(ctx context.Context
 		err := fn(ctx, report)
 		result := TaskResult{TaskID: id, Kind: kind, InstanceID: instanceID, OK: err == nil, Message: ""}
 		if err != nil {
-			result.Canceled = ctx.Err() != nil
+			var de *download.DownloadError
+			if errors.As(err, &de) {
+				result.Source = sourceForHost(hostForURL(de.URL))
+				result.Host = hostForURL(de.URL)
+				result.Attempt = de.Attempt
+				result.ErrorKind = string(de.Kind)
+				result.URL = de.URL
+			}
+			result.Canceled = ctx.Err() != nil || (de != nil && de.Kind == download.KindCanceled)
 			if result.Canceled {
 				result.Message = "已取消"
 			} else {
@@ -132,4 +150,25 @@ func (m *TaskManager) Cancel(id string) error {
 	}
 	state.cancel()
 	return nil
+}
+
+func hostForURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+func sourceForHost(host string) string {
+	host = strings.ToLower(host)
+	switch {
+	case strings.Contains(host, "bmclapi"), strings.HasPrefix(host, "mirrors."), strings.HasPrefix(host, "mirror."):
+		return "china"
+	case strings.Contains(host, "mojang.com"), strings.Contains(host, "minecraft.net"),
+		strings.Contains(host, "github.com"), strings.Contains(host, "githubusercontent.com"):
+		return "official"
+	default:
+		return ""
+	}
 }

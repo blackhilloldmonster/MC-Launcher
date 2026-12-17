@@ -2,6 +2,7 @@ package wails
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"mc-launcher/internal/proc"
 	"mc-launcher/internal/runtime"
 	"mc-launcher/internal/save"
+	"mc-launcher/internal/source"
 	"mc-launcher/internal/store"
 	"mc-launcher/internal/version"
 
@@ -150,7 +152,7 @@ func (s *LauncherService) RevealInstance(id string) error {
 
 // GetSettings loads settings.json, falling back to defaults.
 func (s *LauncherService) GetSettings() Settings {
-	out := Settings{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "system", FirstRun: true}
+	out := Settings{PlayerName: "Steve", Concurrency: 8, LogKeep: 10, Theme: "system", TrayIconStyle: "color", DownloadSource: "auto", FirstRun: true}
 	if s.settingsPath != "" {
 		if err := store.ReadJSON(s.settingsPath, &out); err == nil {
 			out.FirstRun = false
@@ -171,10 +173,58 @@ func (s *LauncherService) GetSettings() Settings {
 	if out.TrayIconStyle != "mono" {
 		out.TrayIconStyle = "color"
 	}
+	if out.DownloadSource != "official" && out.DownloadSource != "china" {
+		out.DownloadSource = "auto"
+	}
 	if uuid, err := identity.UUID(out.PlayerName); err == nil {
 		out.PlayerUUID = uuid
 	}
 	return out
+}
+
+func (s *LauncherService) downloadSnapshot() (source.Snapshot, error) {
+	return source.NewSnapshot(source.ID(s.GetSettings().DownloadSource))
+}
+
+func (s *LauncherService) fetchManifest(ctx context.Context, snap source.Snapshot) (*meta.Manifest, error) {
+	cache := filepath.Join(s.appDir(), "cache", "version_manifest_v2.json")
+	var attempts []error
+	for _, candidate := range snap.Candidates(source.KindManifest, source.OfficialManifestURL, "") {
+		manifest, err := meta.FetchManifestFrom(ctx, http.DefaultClient, candidate.URL, cache, false)
+		if err == nil {
+			return manifest, nil
+		}
+		attempts = append(attempts, fmt.Errorf("%s: %w", candidate.Source.ID, err))
+	}
+	if len(attempts) == 0 {
+		attempts = append(attempts, fmt.Errorf("no manifest candidate"))
+	}
+	return nil, fmt.Errorf("fetch manifest (%s): %w", snap.ID, errors.Join(attempts...))
+}
+
+func (s *LauncherService) fetchVersion(ctx context.Context, snap source.Snapshot, manifest *meta.Manifest, versionID, minecraftDir string) (*meta.VersionDetail, error) {
+	summary, ok := meta.FindSummary(manifest, versionID)
+	if !ok {
+		return nil, fmt.Errorf("版本 %s 不在清单中", versionID)
+	}
+	var attempts []error
+	for _, candidate := range snap.Candidates(source.KindVersion, summary.URL, versionID) {
+		version, err := meta.FetchVersion(ctx, http.DefaultClient, candidate.URL, meta.VersionCachePath(minecraftDir, versionID))
+		if err == nil {
+			return version, nil
+		}
+		attempts = append(attempts, fmt.Errorf("%s: %w", candidate.Source.ID, err))
+	}
+	if len(attempts) == 0 {
+		attempts = append(attempts, fmt.Errorf("no version candidate"))
+	}
+	return nil, fmt.Errorf("fetch version %s (%s): %w", versionID, snap.ID, errors.Join(attempts...))
+}
+
+func (s *LauncherService) resolveVersion(ctx context.Context, snap source.Snapshot, manifest *meta.Manifest, versionID, minecraftDir string) (*meta.VersionDetail, error) {
+	return meta.Resolve(versionID, func(id string) (*meta.VersionDetail, error) {
+		return s.fetchVersion(ctx, snap, manifest, id, minecraftDir)
+	})
 }
 
 // SaveSettings validates and persists settings.json atomically.
@@ -201,6 +251,14 @@ func (s *LauncherService) SaveSettings(input Settings) (Settings, error) {
 	case "color", "mono":
 	default:
 		return Settings{}, fmt.Errorf("托盘图标需为 color/mono")
+	}
+	if input.DownloadSource == "" {
+		input.DownloadSource = "auto"
+	}
+	switch input.DownloadSource {
+	case "auto", "official", "china":
+	default:
+		return Settings{}, fmt.Errorf("下载源需为 auto/official/china")
 	}
 	if s.settingsPath == "" {
 		return Settings{}, fmt.Errorf("settings path is not configured")
@@ -230,7 +288,11 @@ func (s *LauncherService) Prepare(instanceID string) (string, error) {
 		return "", err
 	}
 	return s.tasks.Start("prepare", instanceID, func(ctx context.Context, report func(TaskProgress)) error {
-		return s.prepare(ctx, instanceID, report)
+		snap, err := s.downloadSnapshot()
+		if err != nil {
+			return err
+		}
+		return s.prepare(ctx, instanceID, snap, report)
 	}), nil
 }
 
@@ -319,13 +381,17 @@ func (s *LauncherService) LogTail(instanceID string, lines int) []string {
 }
 
 func (s *LauncherService) launchInstance(ctx context.Context, instanceID string, report func(TaskProgress)) (*proc.Process, error) {
+	snap, err := s.downloadSnapshot()
+	if err != nil {
+		return nil, err
+	}
 	inst, err := s.instances.Load(instanceID)
 	if err != nil {
 		return nil, err
 	}
 	_ = save.RecoverRestore(filepath.Join(s.instances.GameDir(instanceID), "saves"), s.instances.BackupsDir(instanceID))
 	s.autoBackup(instanceID, inst, report)
-	if err := s.prepare(ctx, instanceID, report); err != nil {
+	if err := s.prepare(ctx, instanceID, snap, report); err != nil {
 		return nil, err
 	}
 	home, err := os.UserHomeDir()
@@ -333,17 +399,11 @@ func (s *LauncherService) launchInstance(ctx context.Context, instanceID string,
 		return nil, err
 	}
 	minecraftDir := filepath.Join(home, ".minecraft")
-	manifest, err := meta.FetchManifest(ctx, http.DefaultClient, filepath.Join(s.appDir(), "cache", "version_manifest_v2.json"), false)
+	manifest, err := s.fetchManifest(ctx, snap)
 	if err != nil {
 		return nil, err
 	}
-	version, err := meta.Resolve(inst.VersionID, func(id string) (*meta.VersionDetail, error) {
-		sum, ok := meta.FindSummary(manifest, id)
-		if !ok {
-			return nil, fmt.Errorf("版本 %s 不在清单中", id)
-		}
-		return meta.FetchVersion(ctx, http.DefaultClient, sum.URL, meta.VersionCachePath(minecraftDir, id))
-	})
+	version, err := s.resolveVersion(ctx, snap, manifest, inst.VersionID, minecraftDir)
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +428,7 @@ func (s *LauncherService) launchInstance(ctx context.Context, instanceID string,
 		RuntimesRoot: filepath.Join(s.appDir(), "runtimes"),
 		Client:       http.DefaultClient,
 		Downloader:   dl,
+		Snapshot:     snap,
 	})
 	if err != nil {
 		return nil, err
@@ -613,7 +674,7 @@ func (s *LauncherService) RuntimeSources() []RuntimeSource {
 	for _, source := range sources {
 		out = append(out, RuntimeSource{
 			ID: source.ID, Label: source.Label, Version: source.Version, Major: source.Major,
-			Component: source.Component, Platform: source.Platform, URL: source.URL,
+			Component: source.Component, Platform: source.Platform, URL: source.URL, MirrorURLs: source.MirrorURLs,
 			Size: source.Size, SHA256: source.SHA256, Note: source.Note,
 		})
 	}
@@ -627,6 +688,10 @@ func (s *LauncherService) InstallRuntimeSource(sourceID string) (string, error) 
 		return "", fmt.Errorf("未知的运行时来源 %q", sourceID)
 	}
 	settings := s.GetSettings()
+	snap, err := s.downloadSnapshot()
+	if err != nil {
+		return "", err
+	}
 	return s.tasks.Start("runtime", "", func(ctx context.Context, report func(TaskProgress)) error {
 		report(TaskProgress{Stage: "下载运行时", Message: source.Label})
 		dl := download.New(http.DefaultClient)
@@ -639,7 +704,7 @@ func (s *LauncherService) InstallRuntimeSource(sourceID string) (string, error) 
 				Message: p.Current,
 			})
 		}
-		_, err := runtime.InstallSource(ctx, source, filepath.Join(s.appDir(), "runtimes"), dl)
+		_, err := runtime.InstallSourceWithSnapshot(ctx, source, filepath.Join(s.appDir(), "runtimes"), dl, snap)
 		if err != nil {
 			return err
 		}
@@ -731,7 +796,7 @@ func (s *LauncherService) javaForVersion(ctx context.Context, versionID string) 
 	return version.JavaVersion.Component, version.JavaVersion.MajorVersion, nil
 }
 
-func (s *LauncherService) prepare(ctx context.Context, instanceID string, report func(TaskProgress)) error {
+func (s *LauncherService) prepare(ctx context.Context, instanceID string, snap source.Snapshot, report func(TaskProgress)) error {
 	inst, err := s.instances.Load(instanceID)
 	if err != nil {
 		return err
@@ -742,8 +807,7 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, report
 	}
 	appDir := s.appDir()
 	minecraftDir := filepath.Join(home, ".minecraft")
-	cacheManifest := filepath.Join(appDir, "cache", "version_manifest_v2.json")
-	manifest, err := meta.FetchManifest(ctx, http.DefaultClient, cacheManifest, false)
+	manifest, err := s.fetchManifest(ctx, snap)
 	if err != nil {
 		return err
 	}
@@ -751,13 +815,7 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, report
 		return fmt.Errorf("版本 %s 不在清单中", inst.VersionID)
 	}
 	report(TaskProgress{Stage: "解析版本", Message: inst.VersionID})
-	version, err := meta.Resolve(inst.VersionID, func(id string) (*meta.VersionDetail, error) {
-		sum, ok := meta.FindSummary(manifest, id)
-		if !ok {
-			return nil, fmt.Errorf("版本 %s 不在清单中", id)
-		}
-		return meta.FetchVersion(ctx, http.DefaultClient, sum.URL, meta.VersionCachePath(minecraftDir, id))
-	})
+	version, err := s.resolveVersion(ctx, snap, manifest, inst.VersionID, minecraftDir)
 	if err != nil {
 		return err
 	}
@@ -768,17 +826,17 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, report
 		AssetsDir:    filepath.Join(minecraftDir, "assets"),
 		VersionsDir:  filepath.Join(minecraftDir, "versions"),
 	}
-	files, err := download.PlanVersion(version, env, dirs)
+	files, err := download.PlanVersionWithResolver(version, env, dirs, snap)
 	if err != nil {
 		return err
 	}
 	if version.AssetIndex != nil {
 		cache := filepath.Join(dirs.AssetsDir, "indexes", version.AssetIndex.ID+".json")
-		doc, err := download.FetchAssetIndex(ctx, http.DefaultClient, version.AssetIndex, cache)
+		doc, err := download.FetchAssetIndexWithResolver(ctx, http.DefaultClient, version.AssetIndex, cache, snap)
 		if err != nil {
 			return err
 		}
-		assets, err := download.PlanAssets(doc, dirs.AssetsDir)
+		assets, err := download.PlanAssetsWithResolver(doc, dirs.AssetsDir, snap)
 		if err != nil {
 			return err
 		}
@@ -808,6 +866,7 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, report
 		RuntimesRoot: filepath.Join(appDir, "runtimes"),
 		Client:       http.DefaultClient,
 		Downloader:   runtimeDL,
+		Snapshot:     snap,
 	})
 	if err != nil {
 		return err

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"mc-launcher/internal/meta"
+	"mc-launcher/internal/source"
 	"mc-launcher/internal/store"
 )
 
@@ -56,6 +57,16 @@ const assetBaseURL = "https://resources.download.minecraft.net/"
 // logging config, and assets index. Asset objects are planned separately with
 // PlanAssets after FetchAssetIndex.
 func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) ([]File, error) {
+	return planVersion(version, env, dirs, nil)
+}
+
+// PlanVersionWithResolver applies a source resolver to every planned URL.
+// The existing PlanVersion keeps the official URLs for compatibility.
+func PlanVersionWithResolver(version *meta.VersionDetail, env meta.Environment, dirs Dirs, resolver source.Resolver) ([]File, error) {
+	return planVersion(version, env, dirs, resolver)
+}
+
+func planVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs, resolver source.Resolver) ([]File, error) {
 	if version == nil {
 		return nil, fmt.Errorf("nil version")
 	}
@@ -66,7 +77,8 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 	files := make([]File, 0, 64)
 	seen := map[string]bool{}
 
-	add := func(file File) error {
+	add := func(file File, kind source.Kind) error {
+		file.URL, file.FallbackURLs = applyResolver(resolver, kind, file.URL, version.ID)
 		if file.Path == "" {
 			return fmt.Errorf("empty path for %s", file.URL)
 		}
@@ -87,7 +99,7 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 		Path: clientJar,
 		SHA1: version.Downloads.Client.SHA1,
 		Size: version.Downloads.Client.Size,
-	}); err != nil {
+	}, source.KindClient); err != nil {
 		return nil, err
 	}
 
@@ -106,7 +118,7 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 				Path: path,
 				SHA1: lib.Artifact.SHA1,
 				Size: lib.Artifact.Size,
-			}); err != nil {
+			}, source.KindLibrary); err != nil {
 				return nil, err
 			}
 		}
@@ -120,7 +132,7 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 				Path: path,
 				SHA1: lib.NativeArtifact.SHA1,
 				Size: lib.NativeArtifact.Size,
-			}); err != nil {
+			}, source.KindLibrary); err != nil {
 				return nil, err
 			}
 		}
@@ -136,7 +148,7 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 			Path: filepath.Join(dirs.AssetsDir, "log_configs", name),
 			SHA1: version.Logging.Client.File.SHA1,
 			Size: version.Logging.Client.File.Size,
-		}); err != nil {
+		}, source.KindLogging); err != nil {
 			return nil, err
 		}
 	}
@@ -147,12 +159,43 @@ func PlanVersion(version *meta.VersionDetail, env meta.Environment, dirs Dirs) (
 			Path: filepath.Join(dirs.AssetsDir, "indexes", version.AssetIndex.ID+".json"),
 			SHA1: version.AssetIndex.SHA1,
 			Size: version.AssetIndex.Size,
-		}); err != nil {
+		}, source.KindAssetIndex); err != nil {
 			return nil, err
 		}
 	}
 
 	return files, nil
+}
+
+// FetchAssetIndexWithResolver maps the assets index URL through a source
+// resolver before fetching. It is the source-aware counterpart of
+// FetchAssetIndex.
+func FetchAssetIndexWithResolver(ctx context.Context, client *http.Client, idx *meta.AssetIndex, cachePath string, resolver source.Resolver) (*AssetIndexDoc, error) {
+	if idx == nil || resolver == nil {
+		return FetchAssetIndex(ctx, client, idx, cachePath)
+	}
+	if cr, ok := resolver.(source.CandidateResolver); ok {
+		candidates := cr.Candidates(source.KindAssetIndex, idx.URL, "")
+		if len(candidates) == 0 {
+			return FetchAssetIndex(ctx, client, idx, cachePath)
+		}
+		var lastErr error
+		for _, candidate := range candidates {
+			copy := *idx
+			copy.URL = candidate.URL
+			doc, err := FetchAssetIndex(ctx, client, &copy, cachePath)
+			if err == nil {
+				return doc, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
+	copy := *idx
+	if rewritten, ok := resolver.Resolve(source.KindAssetIndex, idx.URL, ""); ok {
+		copy.URL = rewritten
+	}
+	return FetchAssetIndex(ctx, client, &copy, cachePath)
 }
 
 // FetchAssetIndex downloads and caches an assets index, returning its objects.
@@ -169,7 +212,7 @@ func FetchAssetIndex(ctx context.Context, client *http.Client, idx *meta.AssetIn
 		return nil, fmt.Errorf("assets index URL is empty")
 	}
 	if client == nil {
-		client = &http.Client{}
+		client = NewHTTPClient()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, idx.URL, nil)
 	if err != nil {
@@ -206,6 +249,15 @@ func FetchAssetIndex(ctx context.Context, client *http.Client, idx *meta.AssetIn
 // PlanAssets builds content-addressed asset download entries. Existing files
 // with the expected size are skipped without re-hashing (FR-06).
 func PlanAssets(doc *AssetIndexDoc, assetsDir string) ([]File, error) {
+	return planAssets(doc, assetsDir, nil)
+}
+
+// PlanAssetsWithResolver applies a source resolver to asset object URLs.
+func PlanAssetsWithResolver(doc *AssetIndexDoc, assetsDir string, resolver source.Resolver) ([]File, error) {
+	return planAssets(doc, assetsDir, resolver)
+}
+
+func planAssets(doc *AssetIndexDoc, assetsDir string, resolver source.Resolver) ([]File, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("nil assets index")
 	}
@@ -230,8 +282,12 @@ func PlanAssets(doc *AssetIndexDoc, assetsDir string) ([]File, error) {
 			continue
 		}
 		seen[path] = true
+		url := assetBaseURL + hash[:2] + "/" + hash
+		fallbacks := []string(nil)
+		url, fallbacks = applyResolver(resolver, source.KindAsset, url, "")
 		files = append(files, File{
-			URL:                 assetBaseURL + hash[:2] + "/" + hash,
+			URL:                 url,
+			FallbackURLs:        fallbacks,
 			Path:                path,
 			SHA1:                hash,
 			Size:                object.Size,
@@ -239,4 +295,25 @@ func PlanAssets(doc *AssetIndexDoc, assetsDir string) ([]File, error) {
 		})
 	}
 	return files, nil
+}
+
+func applyResolver(resolver source.Resolver, kind source.Kind, rawURL, versionID string) (string, []string) {
+	if resolver == nil {
+		return rawURL, nil
+	}
+	if cr, ok := resolver.(source.CandidateResolver); ok {
+		candidates := cr.Candidates(kind, rawURL, versionID)
+		if len(candidates) == 0 {
+			return rawURL, nil
+		}
+		fallbacks := make([]string, 0, len(candidates)-1)
+		for _, candidate := range candidates[1:] {
+			fallbacks = append(fallbacks, candidate.URL)
+		}
+		return candidates[0].URL, fallbacks
+	}
+	if rewritten, ok := resolver.Resolve(kind, rawURL, versionID); ok {
+		return rewritten, nil
+	}
+	return rawURL, nil
 }

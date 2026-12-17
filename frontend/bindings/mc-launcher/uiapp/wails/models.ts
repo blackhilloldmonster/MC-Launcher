@@ -65,6 +65,7 @@ export interface RuntimeSource {
     "component": string;
     "platform": string;
     "url": string;
+    "mirrorUrls"?: string[] | null;
     "size": number;
     "sha256": string;
     "note": string;
@@ -93,6 +94,7 @@ export interface Settings {
     "logKeep": number;
     "theme": string;
     "trayIconStyle": string;
+    "downloadSource": string;
 }
 
 /**

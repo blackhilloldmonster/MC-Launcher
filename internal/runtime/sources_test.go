@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"mc-launcher/internal/download"
+	sourcepkg "mc-launcher/internal/source"
 )
 
 func makeTemurinTar(t *testing.T) []byte {
@@ -156,4 +157,77 @@ func TestInstallSourceRealTemurinARM64(t *testing.T) {
 		t.Fatalf("java info = %+v", info)
 	}
 	t.Logf("installed and executed Temurin 21 arm64: %+v", info)
+}
+
+func TestSourcesIncludeDomesticMirrors(t *testing.T) {
+	for _, source := range Sources() {
+		if len(source.MirrorURLs) == 0 {
+			t.Fatalf("%s has no domestic mirror", source.ID)
+		}
+	}
+}
+
+func TestFindFor(t *testing.T) {
+	src, ok := FindFor("java-runtime-gamma", "macos-x86_64", 17)
+	if !ok || src.ID != "temurin-17-x64" {
+		t.Fatalf("FindFor = %+v, %v", src, ok)
+	}
+	if _, ok := FindFor("jre-legacy", "macos-arm64", 8); ok {
+		t.Fatal("Java 8 arm64 must not exist")
+	}
+}
+
+func TestInstallSourceWithSnapshotChinaUsesMirror(t *testing.T) {
+	body := makeTemurinTar(t)
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "official blocked", http.StatusForbidden)
+	}))
+	defer bad.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(body)
+	}))
+	defer good.Close()
+
+	src := Source{
+		ID: "test", Label: "test", Major: 17, Component: "java-runtime-gamma",
+		Platform: "macos-x86_64", URL: bad.URL + "/runtime.tar.gz",
+		MirrorURLs: []string{good.URL + "/runtime.tar.gz"}, SHA256: sha256Hex(body),
+	}
+	snap, err := sourcepkg.NewSnapshot(sourcepkg.China)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := InstallSourceWithSnapshot(context.Background(), src, t.TempDir(), download.New(good.Client()), snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsExecutable(filepath.Join(target, "jre.bundle", "Contents", "Home", "bin", "java")) {
+		t.Fatal("installed java missing")
+	}
+}
+
+func TestSourceURLsSnapshotOrder(t *testing.T) {
+	src := Source{URL: "https://official.example/runtime.tar.gz", MirrorURLs: []string{"https://mirror.example/runtime.tar.gz"}}
+	for _, tc := range []struct {
+		id   sourcepkg.ID
+		want []string
+	}{
+		{sourcepkg.Official, []string{src.URL}},
+		{sourcepkg.China, []string{src.MirrorURLs[0]}},
+		{sourcepkg.Auto, []string{src.MirrorURLs[0], src.URL}},
+	} {
+		snap, err := sourcepkg.NewSnapshot(tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := sourceURLs(src, snap)
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s URLs = %v, want %v", tc.id, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s URLs = %v, want %v", tc.id, got, tc.want)
+			}
+		}
+	}
 }
