@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -298,12 +299,52 @@ func retryDelay(retry int) time.Duration {
 }
 
 func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file File, onBytes func(int64)) error {
+	return d.downloadOnceWithResume(ctx, client, file, onBytes, true)
+}
+
+func (d *Downloader) downloadOnceWithResume(ctx context.Context, client *http.Client, file File, onBytes func(int64), allowResume bool) error {
 	reqCtx := ctx
 	if d.RequestTimeout > 0 {
 		var cancel context.CancelFunc
 		reqCtx, cancel = context.WithTimeout(ctx, d.RequestTimeout)
 		defer cancel()
 	}
+
+	part := file.Path + ".part"
+	var resumeOffset int64
+	if allowResume {
+		if info, err := os.Stat(part); err == nil {
+			resumeOffset = info.Size()
+			if file.Size > 0 {
+				switch {
+				case resumeOffset > file.Size:
+					if err := os.Remove(part); err != nil {
+						return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
+					}
+					resumeOffset = 0
+				case resumeOffset == file.Size:
+					if file.SHA1 == "" && file.SHA256 == "" {
+						if err := os.Chmod(part, 0o644); err == nil {
+							if err := os.Rename(part, file.Path); err == nil {
+								return nil
+							}
+						}
+					} else if ok, err := verifyHashes(part, file.SHA1, file.SHA256); err == nil && ok {
+						if err := os.Chmod(part, 0o644); err == nil {
+							if err := os.Rename(part, file.Path); err == nil {
+								return nil
+							}
+						}
+					}
+					if err := os.Remove(part); err != nil {
+						return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
+					}
+					resumeOffset = 0
+				}
+			}
+		}
+	}
+
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, file.URL, nil)
 	if err != nil {
 		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
@@ -313,12 +354,23 @@ func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file
 		userAgent = "MC-Launcher/0.0.1"
 	}
 	req.Header.Set("User-Agent", userAgent)
+	if resumeOffset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", resumeOffset))
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return classifyTransportError(err, file, 0)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && resumeOffset > 0 {
+		_ = resp.Body.Close()
+		if err := os.Remove(part); err != nil {
+			return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
+		}
+		return d.downloadOnceWithResume(ctx, client, file, onBytes, false)
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return &DownloadError{
 			Kind:       kindForStatus(resp.StatusCode),
 			URL:        file.URL,
@@ -328,43 +380,68 @@ func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file
 		}
 	}
 
-	part := file.Path + ".part"
-	f, err := os.Create(part)
+	appendMode := resp.StatusCode == http.StatusPartialContent && resumeOffset > 0
+	if appendMode {
+		start, ok := contentRangeStart(resp.Header.Get("Content-Range"))
+		if !ok || start != resumeOffset {
+			_ = resp.Body.Close()
+			_ = os.Remove(part)
+			return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: fmt.Errorf("invalid Content-Range %q for resume offset %d", resp.Header.Get("Content-Range"), resumeOffset)}
+		}
+	} else {
+		resumeOffset = 0
+	}
+
+	hasher := sha1.New()
+	hasher256 := sha256.New()
+	if appendMode {
+		if err := hashFileInto(part, hasher, hasher256); err != nil {
+			return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
+		}
+	}
+	flags := os.O_CREATE | os.O_WRONLY
+	if appendMode {
+		flags |= os.O_APPEND
+	} else {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(part, flags, 0o644)
 	if err != nil {
 		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
-	var current int64
+	var reported int64
+	if appendMode && resumeOffset > 0 {
+		reported = resumeOffset
+		if onBytes != nil {
+			onBytes(resumeOffset)
+		}
+	}
 	defer func() {
-		if current > 0 && onBytes != nil {
-			onBytes(-current)
+		if reported > 0 && onBytes != nil {
+			onBytes(-reported)
 		}
 	}()
 	reader := &progressReader{r: resp.Body, onRead: func(n int) {
 		if onBytes == nil || n <= 0 {
 			return
 		}
-		current += int64(n)
+		reported += int64(n)
 		onBytes(int64(n))
 	}}
-	hasher := sha1.New()
-	hasher256 := sha256.New()
 	written, copyErr := io.Copy(io.MultiWriter(f, hasher, hasher256), reader)
 	reader.flush()
 	closeErr := f.Close()
 	if copyErr != nil {
-		_ = os.Remove(part)
 		if errors.Is(copyErr, io.ErrUnexpectedEOF) {
 			return &DownloadError{Kind: KindTruncated, URL: file.URL, Path: file.Path, Err: copyErr}
 		}
 		return classifyTransportError(copyErr, file, 0)
 	}
 	if closeErr != nil {
-		_ = os.Remove(part)
 		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: closeErr}
 	}
-	if file.Size > 0 && written != file.Size {
-		_ = os.Remove(part)
-		return &DownloadError{Kind: KindTruncated, URL: file.URL, Path: file.Path, Err: fmt.Errorf("size mismatch: got %d, want %d", written, file.Size)}
+	if file.Size > 0 && resumeOffset+written != file.Size {
+		return &DownloadError{Kind: KindTruncated, URL: file.URL, Path: file.Path, Err: fmt.Errorf("size mismatch: got %d, want %d", resumeOffset+written, file.Size)}
 	}
 	if file.SHA1 != "" {
 		got := hex.EncodeToString(hasher.Sum(nil))
@@ -381,14 +458,39 @@ func (d *Downloader) downloadOnce(ctx context.Context, client *http.Client, file
 		}
 	}
 	if err := os.Chmod(part, 0o644); err != nil {
-		_ = os.Remove(part)
 		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
 	if err := os.Rename(part, file.Path); err != nil {
-		_ = os.Remove(part)
 		return &DownloadError{Kind: KindIO, URL: file.URL, Path: file.Path, Err: err}
 	}
 	return nil
+}
+
+func hashFileInto(path string, h1, h256 io.Writer) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = io.Copy(io.MultiWriter(h1, h256), f)
+	return err
+}
+
+func contentRangeStart(value string) (int64, bool) {
+	value = strings.TrimSpace(value)
+	if !strings.HasPrefix(value, "bytes ") {
+		return 0, false
+	}
+	rest := strings.TrimPrefix(value, "bytes ")
+	dash := strings.IndexByte(rest, '-')
+	if dash <= 0 {
+		return 0, false
+	}
+	start, err := strconv.ParseInt(rest[:dash], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return start, true
 }
 
 type progressReader struct {
