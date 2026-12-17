@@ -707,6 +707,14 @@ async function onImportWorld() {
   }
 }
 
+async function refreshMetadata() {
+  try {
+    showToast(await Launcher.RefreshMetadata())
+  } catch (err) {
+    showToast('刷新元数据失败：' + readError(err))
+  }
+}
+
 async function openSettings() {
   settingsDraft.value = settings.value ? { ...settings.value } : emptySettings()
   showSettings.value = true
@@ -1443,6 +1451,7 @@ onBeforeUnmount(() => {
           <div class="field">
             <span>关于</span>
             <small>MC-Launcher {{ displayVersion }} · Wails v3.1.0 · Go 1.26.10 · Vue 3.5 / Vite 8</small>
+            <button type="button" class="btn btn-sm" style="margin-top: 8px" @click="refreshMetadata">刷新内置元数据</button>
           </div>
           <div class="modal-actions">
             <button type="button" class="btn" @click="showSettings = false">取消</button>

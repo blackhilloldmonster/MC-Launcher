@@ -203,6 +203,13 @@ export function PreviewUUID(name: string): $CancellablePromise<string> {
 }
 
 /**
+ * RefreshMetadata overwrites the local metadata cache with the embedded seed.
+ */
+export function RefreshMetadata(): $CancellablePromise<string> {
+    return $Call.ByID(1066034542);
+}
+
+/**
  * RemoveRuntime deletes a managed runtime component.
  */
 export function RemoveRuntime(component: string): $CancellablePromise<void> {

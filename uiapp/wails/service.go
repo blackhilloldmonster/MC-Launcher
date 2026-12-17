@@ -193,6 +193,26 @@ func (s *LauncherService) GetSettings() Settings {
 	return out
 }
 
+func (s *LauncherService) seedMetadata() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	_ = meta.WriteSeedMetadata(s.appDir(), filepath.Join(home, ".minecraft"))
+}
+
+// RefreshMetadata overwrites the local metadata cache with the embedded seed.
+func (s *LauncherService) RefreshMetadata() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if err := meta.RefreshSeedMetadata(s.appDir(), filepath.Join(home, ".minecraft")); err != nil {
+		return "", err
+	}
+	return "内置元数据已刷新", nil
+}
+
 func (s *LauncherService) downloadSnapshot() (source.Snapshot, error) {
 	return source.NewSnapshot(source.ID(s.GetSettings().DownloadSource))
 }
@@ -209,6 +229,9 @@ func (s *LauncherService) fetchManifest(ctx context.Context, snap source.Snapsho
 	}
 	if len(attempts) == 0 {
 		attempts = append(attempts, fmt.Errorf("no manifest candidate"))
+	}
+	if seeded, seedErr := meta.SeedManifest(); seedErr == nil {
+		return seeded, nil
 	}
 	return nil, fmt.Errorf("fetch manifest (%s): %w", snap.ID, errors.Join(attempts...))
 }
@@ -228,6 +251,9 @@ func (s *LauncherService) fetchVersion(ctx context.Context, snap source.Snapshot
 	}
 	if len(attempts) == 0 {
 		attempts = append(attempts, fmt.Errorf("no version candidate"))
+	}
+	if seeded, seedErr := meta.SeedVersion(versionID); seedErr == nil {
+		return seeded, nil
 	}
 	return nil, fmt.Errorf("fetch version %s (%s): %w", versionID, snap.ID, errors.Join(attempts...))
 }
@@ -298,6 +324,7 @@ func (s *LauncherService) Prepare(instanceID string) (string, error) {
 	if _, err := s.instances.Load(instanceID); err != nil {
 		return "", err
 	}
+	s.seedMetadata()
 	return s.tasks.Start("prepare", instanceID, func(ctx context.Context, report func(TaskProgress)) error {
 		snap, err := s.downloadSnapshot()
 		if err != nil {
@@ -327,6 +354,7 @@ func (s *LauncherService) LaunchInstance(instanceID string) (string, error) {
 	if _, err := s.instances.Load(instanceID); err != nil {
 		return "", err
 	}
+	s.seedMetadata()
 	s.processMu.Lock()
 	if p := s.processes[instanceID]; p != nil && p.Running() {
 		s.processMu.Unlock()
