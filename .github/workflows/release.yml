@@ -81,10 +81,10 @@ jobs:
           ln -sfn /Applications bin/package-amd64/Applications
           hdiutil create -volname "MC-Launcher" \
             -srcfolder bin/package-arm64 -ov -format UDZO \
-            "MC-Launcher-${VERSION}-darwin-arm64.dmg"
+            "MC-Launcher-${VERSION}-darwin-arm64-installer.dmg"
           hdiutil create -volname "MC-Launcher" \
             -srcfolder bin/package-amd64 -ov -format UDZO \
-            "MC-Launcher-${VERSION}-darwin-amd64.dmg"
+            "MC-Launcher-${VERSION}-darwin-amd64-installer.dmg"
           shasum -a 256 MC-Launcher-*.zip MC-Launcher-*.dmg > SHA256SUMS
           cat SHA256SUMS
 
@@ -96,6 +96,9 @@ jobs:
           VERSION="${{ steps.version.outputs.value }}"
           TAG="v${VERSION}"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Remove old uninstallable DMG names so v0.0.1 clients fall back to ZIP.
+            gh release delete-asset "$TAG" "MC-Launcher-${VERSION}-darwin-arm64.dmg" --yes >/dev/null 2>&1 || true
+            gh release delete-asset "$TAG" "MC-Launcher-${VERSION}-darwin-amd64.dmg" --yes >/dev/null 2>&1 || true
             gh release upload "$TAG" MC-Launcher-*.zip MC-Launcher-*.dmg SHA256SUMS --clobber
           else
             notes=(--generate-notes)

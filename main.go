@@ -143,6 +143,7 @@ func updateProviders() []updater.Provider {
 	gh, err := github.New(github.Config{
 		Repository:    "blackhilloldmonster/MC-Launcher",
 		ChecksumAsset: "SHA256SUMS",
+		AssetMatcher:  updateAssetMatcher,
 	})
 	if err != nil {
 		log.Printf("github updater provider: %v", err)
@@ -150,6 +151,41 @@ func updateProviders() []updater.Provider {
 		providers = append(providers, gh)
 	}
 	return providers
+}
+
+// updateAssetMatcher prefers installable archives over DMG files. The Wails
+// updater only extracts .zip/.tar.gz; a .dmg would be passed to the helper as
+// a plain file and cannot replace an .app bundle.
+func updateAssetMatcher(req updater.CheckRequest, assets []github.ReleaseAsset) int {
+	platform := strings.ToLower(req.Platform)
+	arch := strings.ToLower(req.Arch)
+	for i, asset := range assets {
+		name := strings.ToLower(asset.Name)
+		if !strings.HasSuffix(name, ".zip") && !strings.HasSuffix(name, ".tar.gz") {
+			continue
+		}
+		if platform != "" && !strings.Contains(name, platform) {
+			continue
+		}
+		if arch != "" {
+			switch arch {
+			case "amd64":
+				if !strings.Contains(name, "amd64") && !strings.Contains(name, "x86_64") && !strings.Contains(name, "x64") {
+					continue
+				}
+			case "arm64":
+				if !strings.Contains(name, "arm64") && !strings.Contains(name, "aarch64") {
+					continue
+				}
+			default:
+				if !strings.Contains(name, arch) {
+					continue
+				}
+			}
+		}
+		return i
+	}
+	return -1
 }
 
 func buildTray(app *application.App, window application.Window, dockService *dock.DockService, style string) *application.SystemTray {
