@@ -23,6 +23,7 @@ type Instance struct {
 	Name          string    `json:"name"`
 	VersionID     string    `json:"versionId"`
 	JavaPath      string    `json:"javaPath"`
+	PlayerName    string    `json:"playerName,omitempty"`
 	MaxMemoryMB   int       `json:"maxMemoryMB"`
 	ExtraJVMArgs  []string  `json:"extraJvmArgs"`
 	ExtraGameArgs []string  `json:"extraGameArgs"`
@@ -233,6 +234,7 @@ func Validate(inst *Instance) error {
 func normalize(inst *Instance) {
 	inst.Name = strings.TrimSpace(inst.Name)
 	inst.VersionID = strings.TrimSpace(inst.VersionID)
+	inst.PlayerName = strings.TrimSpace(inst.PlayerName)
 	if inst.MaxMemoryMB == 0 {
 		inst.MaxMemoryMB = 2048
 	}

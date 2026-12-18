@@ -4,6 +4,7 @@ import { Events } from '@wailsio/runtime'
 import AppSidebar from './components/AppSidebar.vue'
 import Icon from './components/Icon.vue'
 import ImportResourceModal from './components/ImportResourceModal.vue'
+import InstanceSettingsModal from './components/InstanceSettingsModal.vue'
 import * as Launcher from '../bindings/mc-launcher/uiapp/wails/launcherservice'
 import type { BackupInfo, Instance as ApiInstance, InstanceInput, RuntimeSource, RuntimeState, Settings, WorldInfo } from '../bindings/mc-launcher/uiapp/wails/models'
 import type { Instance, InstanceIcon } from './types'
@@ -121,6 +122,7 @@ const firstRunName = ref('Steve')
 const firstRunUuid = ref('')
 
 const showImport = ref(false)
+const showInstanceSettings = ref(false)
 
 const showSaves = ref(false)
 const worlds = ref<WorldInfo[]>([])
@@ -144,6 +146,7 @@ const draftJava = computed(() => javaMajor(draft.value.versionId))
 const emptyInstance: Instance = {
   id: '',
   name: '尚未创建实例',
+  playerName: '',
   version: '—',
   java: 0,
   status: 'missing',
@@ -166,6 +169,7 @@ const progressPercent = computed(() => {
 function emptyDraft(): InstanceInput {
   return {
     name: '',
+    playerName: '',
     versionId: '1.16.5',
     javaPath: '',
     maxMemoryMB: 2048,
@@ -200,6 +204,7 @@ function mapInstance(api: ApiInstance): Instance {
   return {
     id: api.id,
     name: api.name,
+    playerName: api.playerName || '',
     version: api.versionId,
     java: javaMajor(api.versionId),
     status: prepared.has(api.id) ? 'ready' : 'missing',
@@ -428,6 +433,11 @@ function onNew() {
 
 function openImport() {
   showImport.value = true
+}
+
+function openInstanceSettings() {
+  if (!hasSelection.value) return
+  showInstanceSettings.value = true
 }
 
 function onImported(payload: { instanceId: string; verified: boolean; missing: number; invalid: number }) {
@@ -1071,12 +1081,14 @@ onBeforeUnmount(() => {
                   <Icon name="shield" />校验资源
                 </button>
                 <button type="button" class="btn btn-ghost" @click="onReveal"><Icon name="folder" />打开目录</button>
+                <button type="button" class="btn btn-ghost" @click="openInstanceSettings"><Icon name="settings" />实例设置</button>
                 <button type="button" class="btn btn-ghost" @click="openImport"><Icon name="download" />导入离线资源</button>
               </template>
               <template v-else>
                 <button type="button" class="btn btn-primary btn-lg" @click="onNew">
                   <Icon name="plus" />新建实例
                 </button>
+                <button type="button" class="btn btn-ghost" @click="openInstanceSettings"><Icon name="settings" />实例设置</button>
                 <button type="button" class="btn btn-ghost" @click="openImport"><Icon name="download" />导入离线资源</button>
               </template>
             </div>
@@ -1471,6 +1483,15 @@ onBeforeUnmount(() => {
         </form>
       </div>
     </div>
+
+    <InstanceSettingsModal
+      v-if="showInstanceSettings && hasSelection"
+      :instance-id="selected.id"
+      :version="selected.version"
+      :name="selected.name"
+      @close="showInstanceSettings = false"
+      @saved="showToast('实例设置已保存')"
+    />
 
     <ImportResourceModal
       v-if="showImport"

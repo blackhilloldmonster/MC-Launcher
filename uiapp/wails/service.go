@@ -96,6 +96,7 @@ func (s *LauncherService) CreateInstance(input InstanceInput) (Instance, error) 
 	}
 	inst, err := s.instances.Create(instance.Instance{
 		Name:        input.Name,
+		PlayerName:  input.PlayerName,
 		VersionID:   input.VersionID,
 		JavaPath:    input.JavaPath,
 		MaxMemoryMB: input.MaxMemoryMB,
@@ -116,6 +117,7 @@ func (s *LauncherService) UpdateInstance(input Instance) (Instance, error) {
 	inst, err := s.instances.Update(instance.Instance{
 		ID:          input.ID,
 		Name:        input.Name,
+		PlayerName:  input.PlayerName,
 		VersionID:   input.VersionID,
 		JavaPath:    input.JavaPath,
 		MaxMemoryMB: input.MaxMemoryMB,
@@ -473,7 +475,11 @@ func (s *LauncherService) launchInstance(ctx context.Context, instanceID string,
 	if err := launch.ExtractNatives(libraries, filepath.Join(minecraftDir, "libraries"), nativesDir); err != nil {
 		return nil, err
 	}
-	playerUUID, err := identity.UUIDNoDashes(settings.PlayerName)
+	playerName := inst.PlayerName
+	if playerName == "" {
+		playerName = settings.PlayerName
+	}
+	playerUUID, err := identity.UUIDNoDashes(playerName)
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +498,7 @@ func (s *LauncherService) launchInstance(ctx context.Context, instanceID string,
 		LibrariesDir:     filepath.Join(minecraftDir, "libraries"),
 		ClientJar:        filepath.Join(minecraftDir, "versions", inst.VersionID, inst.VersionID+".jar"),
 		NativesDir:       nativesDir,
-		PlayerName:       settings.PlayerName,
+		PlayerName:       playerName,
 		UUID:             playerUUID,
 		ResolutionWidth:  width,
 		ResolutionHeight: height,
@@ -938,7 +944,7 @@ func (s *LauncherService) prepare(ctx context.Context, instanceID string, snap s
 
 func toDTO(inst instance.Instance) Instance {
 	return Instance{
-		ID: inst.ID, Name: inst.Name, VersionID: inst.VersionID, JavaPath: inst.JavaPath,
+		ID: inst.ID, Name: inst.Name, PlayerName: inst.PlayerName, VersionID: inst.VersionID, JavaPath: inst.JavaPath,
 		MaxMemoryMB: inst.MaxMemoryMB, Status: "unknown", World: "新的世界",
 		Icon: "grass", AutoBackup: inst.AutoBackup, BackupKeep: inst.BackupKeep,
 	}

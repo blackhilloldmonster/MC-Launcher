@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ApplyInstanceSkinPreset installs a built-in Steve/Alex outfit.
+ */
+export function ApplyInstanceSkinPreset(instanceID: string, presetID: string): $CancellablePromise<$models.SkinInfo> {
+    return $Call.ByID(2702130189, instanceID, presetID);
+}
+
+/**
  * CancelTask cancels a running task.
  */
 export function CancelTask(taskID: string): $CancellablePromise<void> {
@@ -33,6 +40,27 @@ export function ChooseImportDirectory(): $CancellablePromise<string> {
  */
 export function ChooseImportZip(): $CancellablePromise<string> {
     return $Call.ByID(2861023975);
+}
+
+/**
+ * ChooseSkinFile opens the native PNG picker.
+ */
+export function ChooseSkinFile(): $CancellablePromise<string> {
+    return $Call.ByID(2024906858);
+}
+
+/**
+ * ControllerModStatus detects Fabric/Forge and known controller mods.
+ */
+export function ControllerModStatus(instanceID: string): $CancellablePromise<$models.ControllerModStatus> {
+    return $Call.ByID(846966894, instanceID);
+}
+
+/**
+ * ControllerOptions returns the binding vocabulary for the editor.
+ */
+export function ControllerOptions(): $CancellablePromise<$models.ControllerOptions> {
+    return $Call.ByID(489903614);
 }
 
 /**
@@ -63,6 +91,13 @@ export function DeleteInstance(id: string, deleteData: boolean): $CancellablePro
  */
 export function DeleteWorld(instanceID: string, dirName: string): $CancellablePromise<void> {
     return $Call.ByID(2895020089, instanceID, dirName);
+}
+
+/**
+ * ExportControllerProfile writes the neutral profile for a controller mod.
+ */
+export function ExportControllerProfile(instanceID: string): $CancellablePromise<string> {
+    return $Call.ByID(4087496243, instanceID);
 }
 
 /**
@@ -116,10 +151,31 @@ export function InstallRuntimeSource(sourceID: string): $CancellablePromise<stri
 }
 
 /**
+ * InstanceControllerProfile returns the per-instance controller profile.
+ */
+export function InstanceControllerProfile(instanceID: string): $CancellablePromise<$models.ControllerProfile> {
+    return $Call.ByID(3945008080, instanceID);
+}
+
+/**
+ * InstanceGameSettings reads the instance options.txt without modifying it.
+ */
+export function InstanceGameSettings(instanceID: string): $CancellablePromise<$models.GameSettings> {
+    return $Call.ByID(3704908940, instanceID);
+}
+
+/**
  * InstanceProcess returns the current process state for an instance.
  */
 export function InstanceProcess(instanceID: string): $CancellablePromise<$models.ProcessState> {
     return $Call.ByID(3677718760, instanceID);
+}
+
+/**
+ * InstanceSkin returns the current per-instance resource-pack skin.
+ */
+export function InstanceSkin(instanceID: string): $CancellablePromise<$models.SkinInfo> {
+    return $Call.ByID(4034780338, instanceID);
 }
 
 /**
@@ -134,6 +190,13 @@ export function LaunchInstance(instanceID: string): $CancellablePromise<string> 
  */
 export function ListBackups(instanceID: string): $CancellablePromise<$models.BackupInfo[] | null> {
     return $Call.ByID(1025647639, instanceID);
+}
+
+/**
+ * ListControllers returns connected controllers using macOS system_profiler.
+ */
+export function ListControllers(): $CancellablePromise<$models.ControllerInfo[] | null> {
+    return $Call.ByID(1037187409);
 }
 
 /**
@@ -203,6 +266,14 @@ export function Prepare(instanceID: string): $CancellablePromise<string> {
 }
 
 /**
+ * PreviewSkinFile validates a PNG and returns a rendered preview without
+ * writing a resource pack.
+ */
+export function PreviewSkinFile(pngPath: string, model: string): $CancellablePromise<$models.SkinInfo> {
+    return $Call.ByID(3229105595, pngPath, model);
+}
+
+/**
  * PreviewUUID derives the offline UUID for a player name without saving.
  */
 export function PreviewUUID(name: string): $CancellablePromise<string> {
@@ -259,6 +330,28 @@ export function RuntimeStatus(): $CancellablePromise<$models.RuntimeState[] | nu
 }
 
 /**
+ * SaveInstanceControllerProfile validates and stores the profile.
+ */
+export function SaveInstanceControllerProfile(instanceID: string, input: $models.ControllerProfile): $CancellablePromise<$models.ControllerProfile> {
+    return $Call.ByID(4200280007, instanceID, input);
+}
+
+/**
+ * SaveInstanceGameSettings updates allowed options.txt keys. The game must be
+ * stopped; options.txt.bak is kept by the gameconfig package.
+ */
+export function SaveInstanceGameSettings(instanceID: string, values: { [_ in string]?: string } | null): $CancellablePromise<$models.GameSettings> {
+    return $Call.ByID(3342694189, instanceID, values);
+}
+
+/**
+ * SaveInstancePlayerName updates only the instance player name.
+ */
+export function SaveInstancePlayerName(instanceID: string, name: string): $CancellablePromise<$models.Instance> {
+    return $Call.ByID(4269437744, instanceID, name);
+}
+
+/**
  * SaveSettings validates and persists settings.json atomically.
  */
 export function SaveSettings(input: $models.Settings): $CancellablePromise<$models.Settings> {
@@ -270,6 +363,20 @@ export function SaveSettings(input: $models.Settings): $CancellablePromise<$mode
  */
 export function ScanLocalResources(input: $models.ScanInput): $CancellablePromise<string> {
     return $Call.ByID(4210824529, input);
+}
+
+/**
+ * SetInstanceSkin validates a PNG and installs an instance-local resource pack.
+ */
+export function SetInstanceSkin(instanceID: string, pngPath: string, model: string): $CancellablePromise<$models.SkinInfo> {
+    return $Call.ByID(4061698290, instanceID, pngPath, model);
+}
+
+/**
+ * SkinPresets lists Steve/Alex outfits available without a custom PNG.
+ */
+export function SkinPresets(): $CancellablePromise<$models.SkinPreset[] | null> {
+    return $Call.ByID(3436324067);
 }
 
 /**

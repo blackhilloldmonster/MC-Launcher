@@ -8,17 +8,25 @@ export {
 
 export type {
     BackupInfo,
+    ControllerInfo,
+    ControllerModStatus,
+    ControllerOptions,
+    ControllerProfile,
+    GameSettings,
     ImportPolicy,
     ImportPreflight,
     ImportRunning,
     ImportStatus,
     Instance,
     InstanceInput,
+    KeyBinding,
     ProcessState,
     RuntimeSource,
     RuntimeState,
     ScanInput,
     Settings,
+    SkinInfo,
+    SkinPreset,
     UpdateInfo,
     WorldInfo
 } from "./models.js";

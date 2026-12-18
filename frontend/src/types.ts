@@ -4,6 +4,7 @@ export type InstanceIcon = 'grass' | 'sky' | 'stone'
 export interface Instance {
   id: string
   name: string
+  playerName: string
   version: string
   java: number
   status: InstanceStatus

@@ -14,6 +14,54 @@ export interface BackupInfo {
 }
 
 /**
+ * ControllerInfo is a connected macOS game controller.
+ */
+export interface ControllerInfo {
+    "name": string;
+    "transport": string;
+    "battery"?: string;
+}
+
+/**
+ * ControllerModStatus reports whether the instance can actually use a controller.
+ */
+export interface ControllerModStatus {
+    "loader": string;
+    "controllerMod"?: string;
+    "mods": string[] | null;
+    "ready": boolean;
+    "exportPath"?: string;
+}
+
+/**
+ * ControllerOptions lists supported actions and input tokens.
+ */
+export interface ControllerOptions {
+    "actions": string[] | null;
+    "inputs": string[] | null;
+}
+
+/**
+ * ControllerProfile is a per-instance binding profile for a controller mod.
+ */
+export interface ControllerProfile {
+    "device"?: string;
+    "bindings": { [_ in string]?: string } | null;
+    "updatedAt"?: string;
+}
+
+/**
+ * GameSettings is the per-instance options.txt view exposed to the UI.
+ */
+export interface GameSettings {
+    "instanceId": string;
+    "path": string;
+    "exists": boolean;
+    "values": { [_ in string]?: string } | null;
+    "keybindings": KeyBinding[] | null;
+}
+
+/**
  * ImportPolicy controls whether invalid target files may be replaced.
  */
 export interface ImportPolicy {
@@ -62,6 +110,7 @@ export interface ImportStatus {
 export interface Instance {
     "id": string;
     "name": string;
+    "playerName": string;
     "versionId": string;
     "javaPath": string;
     "maxMemoryMB": number;
@@ -77,11 +126,20 @@ export interface Instance {
  */
 export interface InstanceInput {
     "name": string;
+    "playerName": string;
     "versionId": string;
     "javaPath": string;
     "maxMemoryMB": number;
     "autoBackup": boolean;
     "backupKeep": number;
+}
+
+/**
+ * KeyBinding is one Minecraft keyboard binding.
+ */
+export interface KeyBinding {
+    "key": string;
+    "value": string;
 }
 
 /**
@@ -148,6 +206,31 @@ export interface Settings {
     "theme": string;
     "trayIconStyle": string;
     "downloadSource": string;
+}
+
+/**
+ * SkinInfo is the per-instance appearance state.
+ */
+export interface SkinInfo {
+    "enabled": boolean;
+    "model": string;
+    "character"?: string;
+    "outfit"?: string;
+    "preset"?: string;
+    "packPath": string;
+    "previewUrl"?: string;
+}
+
+/**
+ * SkinPreset is a built-in character/outfit choice.
+ */
+export interface SkinPreset {
+    "id": string;
+    "character": string;
+    "outfit": string;
+    "label": string;
+    "model": string;
+    "previewUrl": string;
 }
 
 /**

@@ -4,6 +4,7 @@ package wails
 type Instance struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
+	PlayerName  string `json:"playerName"`
 	VersionID   string `json:"versionId"`
 	JavaPath    string `json:"javaPath"`
 	MaxMemoryMB int    `json:"maxMemoryMB"`
@@ -17,6 +18,7 @@ type Instance struct {
 // InstanceInput is the create/update payload.
 type InstanceInput struct {
 	Name        string `json:"name"`
+	PlayerName  string `json:"playerName"`
 	VersionID   string `json:"versionId"`
 	JavaPath    string `json:"javaPath"`
 	MaxMemoryMB int    `json:"maxMemoryMB"`
